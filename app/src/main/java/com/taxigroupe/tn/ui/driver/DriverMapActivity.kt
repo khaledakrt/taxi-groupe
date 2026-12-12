@@ -69,6 +69,9 @@ class DriverMapActivity : AppCompatActivity() {
         leaflet = LeafletMapController(binding.map)
         leaflet.setup()
 
+        com.taxigroupe.tn.ui.UiInsets.pinTop(binding.toolbar)
+        com.taxigroupe.tn.ui.UiInsets.pinBottom(binding.panelInner)
+
         binding.toolbar.setNavigationOnClickListener { goBackToLogin() }
         binding.switchOnline.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) goOnline() else goOffline()

@@ -21,6 +21,8 @@ class ProfileActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityProfileBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.taxigroupe.tn.ui.UiInsets.pinTop(binding.toolbar)
+        com.taxigroupe.tn.ui.UiInsets.pinBottom(binding.bottomBar)
         session = SessionStore.get(this)
 
         binding.toolbar.setNavigationOnClickListener { finish() }

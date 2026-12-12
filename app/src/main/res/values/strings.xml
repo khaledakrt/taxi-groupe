@@ -40,7 +40,7 @@
     <string name="region_not_supported">Ta position n\'est pas dans une région ouverte</string>
     <string name="taxis_count">%1$d taxi(s) disponible(s)</string>
     <string name="taxis_count_placeholder">0 taxi disponible</string>
-    <string name="refresh_city">Actualiser ma région</string>
+    <string name="refresh_city">Actualiser</string>
     <string name="permission_denied">Permission localisation refusée</string>
     <string name="location_unavailable">Impossible d\'obtenir la position GPS</string>
     <string name="you_are_here">Vous êtes ici</string>
@@ -55,5 +55,5 @@
     <string name="route_hint">%1$s · ~%2$.0f m</string>
     <string name="select_route_first">Choisis d\'abord une ligne avant de passer en ligne</string>
     <string name="no_routes_nearby">Aucune ligne proche dans cette région</string>
-    <string name="refresh_region">Actualiser ma région</string>
+    <string name="refresh_region">Actualiser</string>
 </resources>

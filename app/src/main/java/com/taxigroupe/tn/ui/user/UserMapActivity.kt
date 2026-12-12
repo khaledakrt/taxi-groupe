@@ -67,11 +67,18 @@ class UserMapActivity : AppCompatActivity() {
         leaflet = LeafletMapController(binding.map)
         leaflet.setup()
 
+        com.taxigroupe.tn.ui.UiInsets.pinTop(binding.toolbar)
+        com.taxigroupe.tn.ui.UiInsets.pinBottom(binding.panelInner)
+
         binding.toolbar.setNavigationOnClickListener { goBackToLogin() }
-        binding.btnRefresh.setOnClickListener { resolveRegionAndListen() }
-        binding.btnProfile.setOnClickListener {
-            startActivity(Intent(this, ProfileActivity::class.java))
+        binding.toolbar.inflateMenu(R.menu.menu_user_map)
+        binding.toolbar.setOnMenuItemClickListener { item ->
+            if (item.itemId == R.id.action_profile) {
+                startActivity(Intent(this, ProfileActivity::class.java))
+                true
+            } else false
         }
+        binding.btnRefresh.setOnClickListener { resolveRegionAndListen() }
         binding.routeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedRouteId = if (position == 0) null else nearbyRoutes.getOrNull(position - 1)?.id

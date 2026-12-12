@@ -27,6 +27,7 @@ class LoginActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityLoginBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.taxigroupe.tn.ui.UiInsets.pinVertical(binding.scroll)
         session = SessionStore.get(this)
         CityRouteStore.get(this)
 

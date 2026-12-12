@@ -1,0 +1,5 @@
+## Copie ce fichier en local.properties et adapte les chemins.
+sdk.dir=C\:\\Users\\TON_USER\\AppData\\Local\\Android\\Sdk
+
+## Clé API Google Maps (Maps SDK for Android)
+MAPS_API_KEY=AIzaSy________________________

@@ -1,0 +1,158 @@
+package com.taxigroupe.tn.data
+
+import com.google.firebase.Timestamp
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.ListenerRegistration
+import com.google.firebase.firestore.SetOptions
+import com.taxigroupe.tn.AppConfig
+import com.taxigroupe.tn.data.model.Driver
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.tasks.await
+
+class DriverRepository {
+
+    private val auth: FirebaseAuth? by lazy {
+        if (AppConfig.DEMO_MODE) null else FirebaseAuth.getInstance()
+    }
+
+    private val db: FirebaseFirestore? by lazy {
+        if (AppConfig.DEMO_MODE) null else FirebaseFirestore.getInstance()
+    }
+
+    fun currentUid(): String? =
+        if (AppConfig.DEMO_MODE) AppConfig.DEMO_DRIVER_ID else auth?.currentUser?.uid
+
+    suspend fun ensureSignedInAnonymously() {
+        if (AppConfig.DEMO_MODE) {
+            DemoDriverStore.seedIfEmpty()
+            return
+        }
+        val firebaseAuth = auth ?: return
+        if (firebaseAuth.currentUser == null) {
+            firebaseAuth.signInAnonymously().await()
+        }
+    }
+
+    suspend fun upsertProfile(name: String, phone: String) {
+        if (AppConfig.DEMO_MODE) return
+        val uid = currentUid() ?: return
+        val collection = db?.collection(COLLECTION) ?: return
+        collection.document(uid).set(
+            mapOf(
+                "name" to name,
+                "phone" to phone
+            ),
+            SetOptions.merge()
+        ).await()
+    }
+
+    suspend fun publishLocation(
+        lat: Double,
+        lng: Double,
+        cityId: String,
+        cityName: String,
+        online: Boolean,
+        routeId: String = "",
+        routeName: String = "",
+        seatsAvailable: Int = 4,
+        name: String = "Mon taxi groupe",
+        phone: String = ""
+    ) {
+        val uid = currentUid() ?: return
+        if (AppConfig.DEMO_MODE) {
+            DemoDriverStore.upsert(
+                Driver(
+                    id = uid,
+                    name = name,
+                    phone = phone,
+                    lat = lat,
+                    lng = lng,
+                    cityId = cityId,
+                    cityName = cityName,
+                    routeId = routeId,
+                    routeName = routeName,
+                    online = online,
+                    seatsAvailable = seatsAvailable,
+                    updatedAt = Timestamp.now()
+                )
+            )
+            return
+        }
+        val collection = db?.collection(COLLECTION) ?: return
+        collection.document(uid).set(
+            mapOf(
+                "lat" to lat,
+                "lng" to lng,
+                "cityId" to cityId,
+                "cityName" to cityName,
+                "routeId" to routeId,
+                "routeName" to routeName,
+                "online" to online,
+                "seatsAvailable" to seatsAvailable,
+                "updatedAt" to Timestamp.now()
+            ),
+            SetOptions.merge()
+        ).await()
+    }
+
+    suspend fun setOffline() {
+        val uid = currentUid() ?: return
+        if (AppConfig.DEMO_MODE) {
+            DemoDriverStore.setOffline(uid)
+            return
+        }
+        val collection = db?.collection(COLLECTION) ?: return
+        collection.document(uid).set(
+            mapOf(
+                "online" to false,
+                "updatedAt" to Timestamp.now()
+            ),
+            SetOptions.merge()
+        ).await()
+    }
+
+    fun observeOnlineDrivers(cityId: String, routeId: String? = null): Flow<List<Driver>> {
+        if (AppConfig.DEMO_MODE) {
+            DemoDriverStore.seedIfEmpty()
+            return DemoDriverStore.observe(cityId, routeId)
+        }
+        return callbackFlow {
+            val collection = db?.collection(COLLECTION)
+            if (collection == null) {
+                trySend(emptyList())
+                close()
+                return@callbackFlow
+            }
+            val registration: ListenerRegistration = collection
+                .whereEqualTo("cityId", cityId)
+                .whereEqualTo("online", true)
+                .addSnapshotListener { snapshot, error ->
+                    if (error != null) {
+                        trySend(emptyList())
+                        return@addSnapshotListener
+                    }
+                    val now = System.currentTimeMillis()
+                    val list = snapshot?.documents
+                        ?.map { Driver.from(it.id, it.data ?: emptyMap()) }
+                        ?.filter { driver ->
+                            val updated = driver.updatedAt?.toDate()?.time ?: 0L
+                            val fresh = now - updated <= STALE_MS
+                            val routeOk = routeId.isNullOrBlank() || driver.routeId == routeId
+                            fresh && routeOk
+                        }
+                        ?: emptyList()
+                    trySend(list)
+                }
+            awaitClose { registration.remove() }
+        }
+    }
+
+    companion object {
+        const val COLLECTION = "drivers"
+        const val STALE_MS = 90_000L
+    }
+}

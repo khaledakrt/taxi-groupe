@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Taxi Groupe TN</string>
+    <string name="login_subtitle">Taxis collectifs en temps réel selon ta ville</string>
+    <string name="demo_banner">Mode démo actif (sans Firebase) — taxis Tunis simulés</string>
+    <string name="hint_name">Nom</string>
+    <string name="hint_phone">Téléphone</string>
+    <string name="enter_as_driver">Je suis chauffeur</string>
+    <string name="enter_as_user">Je cherche un taxi</string>
+    <string name="share_location">Partager ma position (En ligne)</string>
+    <string name="status_online">En ligne — position partagée</string>
+    <string name="status_offline">Hors ligne</string>
+    <string name="go_offline">Passer hors ligne</string>
+    <string name="waiting_location">En attente de localisation…</string>
+    <string name="current_city">Ville : %1$s</string>
+    <string name="unknown_city">Ville inconnue / hors zone</string>
+    <string name="city_not_supported">Ta position n\'est pas dans une ville supportée</string>
+    <string name="taxis_count">%1$d taxi(s) disponible(s)</string>
+    <string name="taxis_count_placeholder">0 taxi disponible</string>
+    <string name="refresh_city">Actualiser ma ville</string>
+    <string name="permission_denied">Permission localisation refusée</string>
+    <string name="location_unavailable">Impossible d\'obtenir la position GPS</string>
+    <string name="you_are_here">Vous êtes ici</string>
+    <string name="taxi_group">Taxi groupe</string>
+    <string name="driver_snippet">%1$s · %2$d places</string>
+    <string name="location_channel_name">Position chauffeur</string>
+    <string name="location_notification_title">Taxi Groupe — En ligne</string>
+    <string name="location_notification_text">Votre position est visible par les usagers de votre ville</string>
+    <string name="routes_nearby">Lignes près de toi</string>
+    <string name="choose_route">Choisir ta ligne (chemin fixe)</string>
+    <string name="all_routes">Toutes les lignes de la ville</string>
+    <string name="route_hint">%1$s · ~%2$.0f m</string>
+    <string name="select_route_first">Choisis d\'abord une ligne avant de passer en ligne</string>
+    <string name="no_routes_nearby">Aucune ligne proche dans cette ville</string>
+</resources>

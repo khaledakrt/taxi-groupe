@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /drivers/{driverId} {
+      allow read: if request.auth != null;
+      allow create, update: if request.auth != null
+        && request.auth.uid == driverId;
+      allow delete: if request.auth != null
+        && request.auth.uid == driverId;
+    }
+
+    // Catalogue géré depuis l'admin web (plus tard)
+    match /cities/{cityId} {
+      allow read: if true;
+      allow write: if false; // brancher Auth admin ensuite
+    }
+    match /routes/{routeId} {
+      allow read: if true;
+      allow write: if false;
+    }
+  }
+}

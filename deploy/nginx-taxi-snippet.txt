@@ -1,0 +1,14 @@
+    # Taxi Groupe — admin + APK download
+    location = /taxi {
+        return 301 /taxi/;
+    }
+    location ^~ /taxi/ {
+        alias /var/www/taxi-groupe/;
+        index download.html index.html;
+    }
+    location = /taxi/taxi-groupe.apk {
+        alias /var/www/taxi-groupe/taxi-groupe.apk;
+        default_type application/vnd.android.package-archive;
+        add_header Content-Disposition 'attachment; filename="taxi-groupe.apk"';
+    }
+

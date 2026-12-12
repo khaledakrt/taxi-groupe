@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Taxi Groupe — Admin</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1>Taxi Groupe Admin</h1>
+      <p>Ouvre des villes et ajoute des lignes fixes. Interface web (pas dans l’app).</p>
+    </div>
+    <div class="top-actions">
+      <a class="file-btn" href="./taxi-groupe.apk" download="taxi-groupe.apk">Télécharger l’APK</a>
+      <button id="btnExport" type="button">Exporter JSON</button>
+      <label class="file-btn">Importer JSON<input id="fileImport" type="file" accept="application/json" hidden /></label>
+    </div>
+  </header>
+
+  <main class="layout">
+    <aside class="panel">
+      <section>
+        <h2>Villes ouvertes</h2>
+        <div id="citiesList" class="list"></div>
+      </section>
+
+      <section>
+        <h2>Ouvrir une ville</h2>
+        <label>Id <input id="cityId" placeholder="sfax" /></label>
+        <label>Nom <input id="cityName" placeholder="Sfax" /></label>
+        <label>Centre lat,lng <input id="cityCenter" placeholder="34.74,10.76" /></label>
+        <button id="btnAddCity" type="button">Ouvrir la ville</button>
+        <p class="hint">Clique aussi sur la carte pour remplir le centre.</p>
+      </section>
+
+      <section>
+        <h2>Ajouter une ligne</h2>
+        <label>Ville
+          <select id="routeCity"></select>
+        </label>
+        <label>Nom ligne <input id="routeName" placeholder="Centre ↔ Médina" /></label>
+        <label>Description <input id="routeDesc" placeholder="Trajet fixe" /></label>
+        <p class="hint">Mode tracé : pose 2+ points (départ / arrêts / arrivée). À l’enregistrement, le trajet est collé aux <strong>vraies rues</strong> (itinéraire voiture).</p>
+        <div class="row">
+          <button id="btnStartPath" type="button">Tracer sur la carte</button>
+          <button id="btnClearPath" type="button" class="ghost">Effacer tracé</button>
+        </div>
+        <textarea id="routePath" rows="4" placeholder="36.80,10.18 ; 36.81,10.19"></textarea>
+        <button id="btnAddRoute" type="button">Enregistrer la ligne</button>
+      </section>
+
+      <section>
+        <h2>Lignes de la ville</h2>
+        <div id="routesList" class="list"></div>
+      </section>
+    </aside>
+
+    <div id="map" aria-label="Carte admin"></div>
+  </main>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

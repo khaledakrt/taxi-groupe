@@ -78,6 +78,119 @@ function saveCatalog() {
   }).catch(() => {});
 }
 
+function slugify(text) {
+  return String(text || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "")
+    .slice(0, 40);
+}
+
+function uniqueId(base, existingIds) {
+  let id = base || `item_${Date.now() % 100000}`;
+  if (!existingIds.includes(id)) return id;
+  let i = 2;
+  while (existingIds.includes(`${id}_${i}`)) i += 1;
+  return `${id}_${i}`;
+}
+
+function setWizardStep(listId, step) {
+  const list = document.getElementById(listId);
+  if (!list) return;
+  list.querySelectorAll("li").forEach((li) => {
+    const n = Number(li.dataset.step);
+    li.classList.toggle("is-active", n === step);
+    li.classList.toggle("is-done", n < step);
+  });
+}
+
+function updateCityStatus() {
+  const center = document.getElementById("cityCenter")?.value?.trim();
+  const text = document.getElementById("cityStatusText");
+  const name = document.getElementById("cityName")?.value?.trim();
+  if (text) {
+    text.textContent = center
+      ? `Centre choisi · ${center}`
+      : "Pas encore choisi — clique sur la carte";
+  }
+  if (name && center) setWizardStep("citySteps", 3);
+  else if (name) setWizardStep("citySteps", 2);
+  else setWizardStep("citySteps", 1);
+}
+
+function updateRegionStatus() {
+  const center = document.getElementById("regionCenter")?.value?.trim();
+  const text = document.getElementById("regionStatusText");
+  const name = document.getElementById("regionName")?.value?.trim();
+  const size = document.getElementById("regionSize");
+  const delta = document.getElementById("regionDelta");
+  if (size && delta) delta.value = size.value;
+  if (text) {
+    text.textContent = center
+      ? `Centre choisi · ${center}`
+      : "Pas encore choisi — clique sur la carte";
+  }
+  if (name && center) setWizardStep("regionSteps", 3);
+  else if (name) setWizardStep("regionSteps", 2);
+  else setWizardStep("regionSteps", 1);
+}
+
+function updateRouteWizard() {
+  const startText = document.getElementById("routeStartText");
+  const endText = document.getElementById("routeEndText");
+  const startCard = document.getElementById("routeStartCard");
+  const endCard = document.getElementById("routeEndCard");
+  const hint = document.getElementById("streetPickHint");
+  const saveBtn = document.getElementById("btnAddRoute");
+  const cityOk = !!document.getElementById("routeCity")?.value;
+  const nameOk = !!document.getElementById("routeName")?.value?.trim();
+
+  if (startText) {
+    startText.textContent = streetStart
+      ? streetStart.name || `${streetStart.lat.toFixed(5)}, ${streetStart.lng.toFixed(5)}`
+      : "Clique le point de départ sur la carte";
+  }
+  if (endText) {
+    endText.textContent = streetEnd
+      ? streetEnd.name || `${streetEnd.lat.toFixed(5)}, ${streetEnd.lng.toFixed(5)}`
+      : "Ensuite clique l’arrivée";
+  }
+  startCard?.classList.toggle("is-ready", !!streetStart);
+  startCard?.classList.toggle("is-wait", !streetStart && streetPickMode === "start");
+  endCard?.classList.toggle("is-ready", !!streetEnd);
+  endCard?.classList.toggle("is-wait", !!streetStart && !streetEnd);
+
+  if (!cityOk) {
+    setWizardStep("routeSteps", 1);
+    if (hint) hint.innerHTML = "Étape 1 — choisis la <strong>ville</strong> (et la zone si besoin).";
+  } else if (!streetStart) {
+    setWizardStep("routeSteps", 2);
+    if (hint) hint.innerHTML = "Étape 2 — clique le <strong>départ (A)</strong> sur la carte.";
+  } else if (!streetEnd) {
+    setWizardStep("routeSteps", 3);
+    if (hint) hint.innerHTML = "Étape 3 — clique l’<strong>arrivée (B)</strong> sur la carte.";
+  } else {
+    setWizardStep("routeSteps", 4);
+    if (hint) {
+      hint.innerHTML = nameOk
+        ? "Étape 4 — vérifie le nom, puis <strong>enregistre</strong>."
+        : "Étape 4 — donne un <strong>nom</strong> à la ligne, puis enregistre.";
+    }
+  }
+
+  if (saveBtn) saveBtn.disabled = !(streetStart && streetEnd && (nameOk || (streetStart.name && streetEnd.name)));
+}
+
+function armRouteDrawing() {
+  drawing = false;
+  if (!streetStart) setStreetPickMode("start");
+  else if (!streetEnd) setStreetPickMode("end");
+  else setStreetPickMode(null);
+  updateRouteWizard();
+}
+
 function formatDate(value) {
   if (!value) return "—";
   const d = new Date(value);
@@ -347,26 +460,26 @@ const VIEW_META = {
   cities: {
     section: "Réseau · étape 1",
     title: "Villes",
-    subtitle: "Liste à gauche · formulaire en bas · carte à droite",
+    subtitle: "Nom → clic centre sur la carte → enregistrer",
     map: true,
     mapLabel: "Carte — villes",
-    mapHint: "Clique pour remplir le centre d’une nouvelle ville"
+    mapHint: "Clique le centre de la nouvelle ville"
   },
   regions: {
     section: "Réseau · étape 2",
-    title: "Régions / zones",
-    subtitle: "Zones visibles dans l’app (hors zone = masque gris)",
+    title: "Zones",
+    subtitle: "Nom → clic centre sur la carte → enregistrer",
     map: true,
-    mapLabel: "Carte — régions",
-    mapHint: "Clique pour placer le centre de la région"
+    mapLabel: "Carte — zones",
+    mapHint: "Clique le centre de la nouvelle zone"
   },
   routes: {
     section: "Réseau · étape 3",
-    title: "Lignes / rues",
-    subtitle: "Liste des lignes · création séparée · tracé sur la carte",
+    title: "Lignes",
+    subtitle: "Clique départ (A) puis arrivée (B) — le trajet suit les rues",
     map: true,
     mapLabel: "Carte — lignes",
-    mapHint: "Active « Tracer », pose 2+ points, puis enregistre"
+    mapHint: "1er clic = départ · 2e clic = arrivée"
   },
   catalog: {
     section: "Données",
@@ -405,6 +518,9 @@ function showView(viewId) {
   if (viewId === "users") loadUsers();
   if (viewId === "otp") loadOtps();
   if (viewId === "overview") updateOverviewStats();
+  if (viewId === "cities") updateCityStatus();
+  if (viewId === "regions") updateRegionStatus();
+  if (viewId === "routes") armRouteDrawing();
 }
 
 function updateOverviewStats() {
@@ -602,15 +718,7 @@ function setStreetPickMode(mode) {
   drawing = false;
   document.getElementById("btnPickStart")?.classList.toggle("pick-active", mode === "start");
   document.getElementById("btnPickEnd")?.classList.toggle("pick-active", mode === "end");
-  const hint = document.getElementById("streetPickHint");
-  if (hint) {
-    hint.textContent =
-      mode === "start"
-        ? "Clique le début de la rue sur la carte…"
-        : mode === "end"
-          ? "Clique la fin de la rue sur la carte…"
-          : "Clique « Début de rue », puis un point ; ensuite « Fin de rue ».";
-  }
+  updateRouteWizard();
 }
 
 function syncRoutePathFromStreetEnds() {
@@ -670,9 +778,12 @@ async function placeStreetEndpoint(which, latlng) {
   }
 
   syncRoutePathFromStreetEnds();
+  updateRouteWizard();
   if (streetStart && streetEnd) {
     streetPickMode = null;
     setStreetPickMode(null);
+    const hint = document.getElementById("streetPickHint");
+    if (hint) hint.innerHTML = "Calcul du trajet sur les rues…";
     try {
       const path = await snapToRoads([
         [streetStart.lat, streetStart.lng],
@@ -683,8 +794,10 @@ async function placeStreetEndpoint(which, latlng) {
       if (draftLine) map.removeLayer(draftLine);
       draftLine = L.polyline(path, { color: "#F4A261", weight: 5 }).addTo(map);
       map.fitBounds(draftLine.getBounds().pad(0.15));
+      updateRouteWizard();
     } catch (err) {
-      alert("Trajet rue calculé en ligne droite (OSRM: " + (err.message || err) + ")");
+      alert("Trajet calculé en ligne droite (" + (err.message || err) + ")");
+      updateRouteWizard();
     }
   } else if (which === "start") {
     setStreetPickMode("end");
@@ -809,7 +922,7 @@ function clearDraft() {
   }
   draftMarkers.forEach((m) => map.removeLayer(m));
   draftMarkers = [];
-  routePath.value = "";
+  if (routePath) routePath.value = "";
   streetStart = null;
   streetEnd = null;
   if (streetStartMarker) {
@@ -820,21 +933,23 @@ function clearDraft() {
     map.removeLayer(streetEndMarker);
     streetEndMarker = null;
   }
-  setStreetPickMode(null);
+  setStreetPickMode("start");
+  updateRouteWizard();
 }
 
 document.getElementById("btnAddCity").onclick = () => {
-  const id = document.getElementById("cityId").value.trim().toLowerCase().replace(/\s+/g, "_");
   const name = document.getElementById("cityName").value.trim();
   const center = parseCenter(document.getElementById("cityCenter").value.trim());
-  if (!id || !name || !center) {
-    alert("Id, nom et centre (lat,lng) requis");
+  if (!name) {
+    alert("Écris le nom de la ville");
     return;
   }
-  if (catalog.cities.some((c) => c.id === id)) {
-    alert("Ville déjà existante");
+  if (!center) {
+    alert("Clique le centre de la ville sur la carte");
     return;
   }
+  const id = uniqueId(slugify(name), catalog.cities.map((c) => c.id));
+  document.getElementById("cityId").value = id;
   const delta = 0.1;
   catalog.cities.push({
     id,
@@ -847,26 +962,35 @@ document.getElementById("btnAddCity").onclick = () => {
   });
   saveCatalog();
   map.setView([center.lat, center.lng], 12);
-  document.getElementById("cityId").value = "";
   document.getElementById("cityName").value = "";
   document.getElementById("cityCenter").value = "";
+  document.getElementById("cityId").value = "";
+  updateCityStatus();
 };
 
 document.getElementById("btnAddRegion").onclick = () => {
   const cityId = regionCity.value;
-  const id = document.getElementById("regionId").value.trim().toLowerCase().replace(/\s+/g, "_");
   const name = document.getElementById("regionName").value.trim();
   const center = parseCenter(document.getElementById("regionCenter").value.trim());
-  const delta = Number(document.getElementById("regionDelta").value) || 0.04;
-  if (!cityId || !id || !name || !center) {
-    alert("Ville, id, nom et centre requis");
+  const sizeEl = document.getElementById("regionSize");
+  const delta = Number(sizeEl?.value || document.getElementById("regionDelta").value) || 0.04;
+  if (!cityId) {
+    alert("Choisis une ville");
     return;
   }
-  if (catalog.regions.some((r) => r.id === id)) {
-    alert("Région déjà existante");
+  if (!name) {
+    alert("Écris le nom de la zone");
     return;
   }
-  // Polygone quartier (octogone) — pas un simple rectangle
+  if (!center) {
+    alert("Clique le centre de la zone sur la carte");
+    return;
+  }
+  const id = uniqueId(
+    `${cityId}_${slugify(name)}`,
+    catalog.regions.map((r) => r.id)
+  );
+  document.getElementById("regionId").value = id;
   const polygon = [];
   for (let i = 0; i < 8; i++) {
     const a = (Math.PI * 2 * i) / 8;
@@ -893,16 +1017,23 @@ document.getElementById("btnAddRegion").onclick = () => {
     [center.lat - delta, center.lng - delta],
     [center.lat + delta, center.lng + delta]
   ]);
-  document.getElementById("regionId").value = "";
   document.getElementById("regionName").value = "";
   document.getElementById("regionCenter").value = "";
+  document.getElementById("regionId").value = "";
+  updateRegionStatus();
 };
 
 document.getElementById("btnStartPath").onclick = () => {
   drawing = false;
   clearDraft();
+  streetPickMode = null;
   drawing = true;
-  alert("Clique plusieurs points sur la carte. Double-clic pour terminer.");
+  const hint = document.getElementById("streetPickHint");
+  if (hint) {
+    hint.innerHTML = "Mode avancé — clique plusieurs points, puis double-clic pour finir.";
+  }
+  const saveBtn = document.getElementById("btnAddRoute");
+  if (saveBtn) saveBtn.disabled = false;
 };
 
 document.getElementById("btnClearPath").onclick = () => {
@@ -918,12 +1049,16 @@ document.getElementById("btnPickStart")?.addEventListener("click", () => {
 document.getElementById("btnPickEnd")?.addEventListener("click", () => {
   drawing = false;
   if (!streetStart) {
-    alert("Choisis d’abord le début de rue.");
     setStreetPickMode("start");
     return;
   }
   setStreetPickMode("end");
 });
+
+document.getElementById("cityName")?.addEventListener("input", updateCityStatus);
+document.getElementById("regionName")?.addEventListener("input", updateRegionStatus);
+document.getElementById("regionSize")?.addEventListener("change", updateRegionStatus);
+document.getElementById("routeName")?.addEventListener("input", updateRouteWizard);
 
 document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -934,36 +1069,48 @@ document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
 document.getElementById("btnAddRoute").onclick = async () => {
   const cityId = routeCity.value;
   const regionId = routeRegion.value || "";
-  const name = document.getElementById("routeName").value.trim();
+  let name = document.getElementById("routeName").value.trim();
+  if (!name && streetStart?.name && streetEnd?.name) {
+    name = `${streetStart.name} → ${streetEnd.name}`;
+    document.getElementById("routeName").value = name;
+  }
   const description = document.getElementById("routeDesc").value.trim();
   const waypoints = parsePath(routePath.value);
-  if (!cityId || !name || waypoints.length < 2) {
-    alert("Ville + nom + au moins 2 points");
+  if (!cityId) {
+    alert("Choisis une ville");
+    return;
+  }
+  if (!name) {
+    alert("Donne un nom à la ligne");
+    return;
+  }
+  if (waypoints.length < 2) {
+    alert("Clique le départ puis l’arrivée sur la carte");
     return;
   }
   const btn = document.getElementById("btnAddRoute");
   btn.disabled = true;
-  btn.textContent = "Calcul du trajet sur les rues…";
+  btn.textContent = "Enregistrement…";
   try {
-    const path = await snapToRoads(waypoints);
+    const path = draftPath.length >= 2 ? draftPath : await snapToRoads(waypoints);
     catalog.routes.push({
-      id: `${cityId}_${Date.now() % 100000}`,
+      id: uniqueId(`${cityId}_${slugify(name)}`, catalog.routes.map((r) => r.id)),
       cityId,
       regionId,
       name,
-      description: (description || name) + " (suivi rues)",
+      description: description || name,
       path
     });
     drawing = false;
-    clearDraft();
     document.getElementById("routeName").value = "";
     document.getElementById("routeDesc").value = "";
+    clearDraft();
     saveCatalog();
   } catch (err) {
-    alert("Impossible de coller aux rues: " + (err.message || err));
+    alert("Impossible d’enregistrer: " + (err.message || err));
   } finally {
-    btn.disabled = false;
     btn.textContent = "Enregistrer la ligne";
+    updateRouteWizard();
   }
 };
 
@@ -1090,6 +1237,7 @@ routesList.addEventListener("click", (e) => {
 routeCity.addEventListener("change", () => {
   fillRegionSelect();
   render();
+  updateRouteWizard();
 });
 
 map.on("click", async (e) => {
@@ -1099,8 +1247,27 @@ map.on("click", async (e) => {
   }
   if (!drawing) {
     const value = `${e.latlng.lat.toFixed(5)},${e.latlng.lng.toFixed(5)}`;
+    const activeView = document.querySelector(".view-panel.active")?.dataset?.view;
     const cityCenter = document.getElementById("cityCenter");
     const regionCenter = document.getElementById("regionCenter");
+    if (activeView === "cities" && cityCenter) {
+      cityCenter.value = value;
+      updateCityStatus();
+      L.popup()
+        .setLatLng(e.latlng)
+        .setContent("Centre de ville choisi")
+        .openOn(map);
+      return;
+    }
+    if (activeView === "regions" && regionCenter) {
+      regionCenter.value = value;
+      updateRegionStatus();
+      L.popup()
+        .setLatLng(e.latlng)
+        .setContent("Centre de zone choisi")
+        .openOn(map);
+      return;
+    }
     if (cityCenter) cityCenter.value = value;
     if (regionCenter) regionCenter.value = value;
     return;
@@ -1110,6 +1277,8 @@ map.on("click", async (e) => {
   draftMarkers.push(L.circleMarker(e.latlng, { radius: 5, color: "#F4A261" }).addTo(map));
   if (draftLine) map.removeLayer(draftLine);
   draftLine = L.polyline(draftPath, { color: "#F4A261", weight: 4, dashArray: "6 6" }).addTo(map);
+  const saveBtn = document.getElementById("btnAddRoute");
+  if (saveBtn && draftPath.length >= 2) saveBtn.disabled = false;
 });
 
 map.on("dblclick", (e) => {

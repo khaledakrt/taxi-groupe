@@ -29,8 +29,8 @@
 
       <p class="nav-group">Réseau</p>
       <button type="button" class="nav-item" data-view="cities">1 · Villes</button>
-      <button type="button" class="nav-item" data-view="regions">2 · Régions / zones</button>
-      <button type="button" class="nav-item" data-view="routes">3 · Lignes / rues</button>
+      <button type="button" class="nav-item" data-view="regions">2 · Zones</button>
+      <button type="button" class="nav-item" data-view="routes">3 · Lignes</button>
 
       <p class="nav-group">Données</p>
       <button type="button" class="nav-item" data-view="catalog">Import / Export</button>
@@ -68,9 +68,9 @@
           <div class="block">
             <div class="block-head"><h2>Parcours recommandé</h2></div>
             <ol class="steps">
-              <li><strong>Villes</strong> — ouvrir les wilayas disponibles</li>
-              <li><strong>Régions / zones</strong> — définir les frontières visibles dans l’app</li>
-              <li><strong>Lignes / rues</strong> — tracer les trajets fixes</li>
+              <li><strong>Villes</strong> — nom + clic centre sur la carte</li>
+              <li><strong>Zones</strong> — nom + clic centre sur la carte</li>
+              <li><strong>Lignes</strong> — clic départ (A) puis arrivée (B)</li>
               <li><strong>Utilisateurs</strong> — suivre les comptes inscrits</li>
             </ol>
           </div>
@@ -104,13 +104,13 @@
           </div>
         </section>
 
-        <!-- CITIES : liste séparée du formulaire -->
+        <!-- CITIES -->
         <section class="view-panel" data-view="cities" id="panel-cities">
           <div class="block">
             <div class="block-head">
               <div>
                 <h2>Liste des villes</h2>
-                <p class="block-desc">Villes déjà ouvertes dans l’app</p>
+                <p class="block-desc">Villes ouvertes dans l’app</p>
               </div>
             </div>
             <div id="citiesList" class="list"></div>
@@ -119,20 +119,25 @@
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Ajouter une ville</h2>
-                <p class="block-desc">Remplis les champs ou clique le centre sur la carte</p>
+                <h2>Nouvelle ville</h2>
+                <p class="block-desc">Écris le nom, puis clique son centre sur la carte</p>
               </div>
             </div>
+            <ol class="wizard-steps" id="citySteps">
+              <li class="is-active" data-step="1">Nom</li>
+              <li data-step="2">Clic carte</li>
+              <li data-step="3">Sauver</li>
+            </ol>
             <div class="form-grid">
-              <label>Identifiant technique
-                <input id="cityId" placeholder="ex. sfax" />
-              </label>
-              <label>Nom affiché
+              <label class="full">Nom de la ville
                 <input id="cityName" placeholder="ex. Sfax" />
               </label>
-              <label class="full">Centre (lat, lng)
-                <input id="cityCenter" placeholder="34.74,10.76" />
-              </label>
+            </div>
+            <input id="cityId" type="hidden" />
+            <input id="cityCenter" type="hidden" />
+            <div class="status-card" id="cityStatus">
+              <strong>Centre</strong>
+              <p class="meta" id="cityStatusText">Pas encore choisi — clique sur la carte</p>
             </div>
             <button id="btnAddCity" type="button" class="btn-primary">Enregistrer la ville</button>
           </div>
@@ -143,8 +148,8 @@
           <div class="block">
             <div class="block-head">
               <div>
-                <h2>Liste des régions</h2>
-                <p class="block-desc">Zones visibles (masque gris hors zone dans l’app)</p>
+                <h2>Liste des zones</h2>
+                <p class="block-desc">Zones visibles dans l’app</p>
               </div>
             </div>
             <div id="regionsList" class="list"></div>
@@ -153,28 +158,38 @@
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Ajouter une région</h2>
-                <p class="block-desc">Choisis d’abord la ville parente</p>
+                <h2>Nouvelle zone</h2>
+                <p class="block-desc">Choisis la ville, le nom, puis clique le centre</p>
               </div>
             </div>
+            <ol class="wizard-steps" id="regionSteps">
+              <li class="is-active" data-step="1">Infos</li>
+              <li data-step="2">Clic carte</li>
+              <li data-step="3">Sauver</li>
+            </ol>
             <div class="form-grid">
               <label>Ville
                 <select id="regionCity"></select>
               </label>
-              <label>Id région
-                <input id="regionId" placeholder="ex. sfax_centre" />
+              <label>Taille
+                <select id="regionSize">
+                  <option value="0.025">Petite</option>
+                  <option value="0.04" selected>Moyenne</option>
+                  <option value="0.07">Grande</option>
+                </select>
               </label>
-              <label>Nom
-                <input id="regionName" placeholder="ex. Centre" />
-              </label>
-              <label>Rayon (°)
-                <input id="regionDelta" type="number" step="0.01" value="0.04" />
-              </label>
-              <label class="full">Centre (lat, lng)
-                <input id="regionCenter" placeholder="34.74,10.76" />
+              <label class="full">Nom de la zone
+                <input id="regionName" placeholder="ex. Centre-ville" />
               </label>
             </div>
-            <button id="btnAddRegion" type="button" class="btn-primary">Enregistrer la région</button>
+            <input id="regionId" type="hidden" />
+            <input id="regionDelta" type="hidden" value="0.04" />
+            <input id="regionCenter" type="hidden" />
+            <div class="status-card" id="regionStatus">
+              <strong>Centre de zone</strong>
+              <p class="meta" id="regionStatusText">Pas encore choisi — clique sur la carte</p>
+            </div>
+            <button id="btnAddRegion" type="button" class="btn-primary">Enregistrer la zone</button>
           </div>
         </section>
 
@@ -184,7 +199,7 @@
             <div class="block-head">
               <div>
                 <h2>Liste des lignes</h2>
-                <p class="block-desc">Trajets fixes collés aux rues</p>
+                <p class="block-desc">Trajets fixes déjà créés</p>
               </div>
             </div>
             <div id="routesList" class="list"></div>
@@ -193,37 +208,56 @@
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Créer une ligne</h2>
-                <p class="block-desc">Trace 2+ points sur la carte, puis enregistre</p>
+                <h2>Nouvelle ligne</h2>
+                <p class="block-desc">Clique départ, puis arrivée sur la carte</p>
               </div>
             </div>
+            <ol class="wizard-steps" id="routeSteps">
+              <li class="is-active" data-step="1">Infos</li>
+              <li data-step="2">Départ</li>
+              <li data-step="3">Arrivée</li>
+              <li data-step="4">Sauver</li>
+            </ol>
             <div class="form-grid">
               <label>Ville
                 <select id="routeCity"></select>
               </label>
-              <label>Région
+              <label>Zone
                 <select id="routeRegion"></select>
               </label>
               <label class="full">Nom de la ligne
-                <input id="routeName" placeholder="Centre ↔ Médina" />
-              </label>
-              <label class="full">Description
-                <input id="routeDesc" placeholder="Trajet fixe" />
+                <input id="routeName" placeholder="Se remplit après les 2 clics" />
               </label>
             </div>
-            <div class="row">
-              <button id="btnPickStart" type="button">1 · Début de rue</button>
-              <button id="btnPickEnd" type="button">2 · Fin de rue</button>
+            <input id="routeDesc" type="hidden" value="" />
+            <textarea id="routePath" hidden></textarea>
+
+            <div class="route-flow">
+              <div class="status-card" id="routeStartCard">
+                <div class="status-top">
+                  <span class="step-dot">A</span>
+                  <strong>Départ</strong>
+                </div>
+                <p class="meta" id="routeStartText">Clique le point de départ sur la carte</p>
+              </div>
+              <div class="status-card" id="routeEndCard">
+                <div class="status-top">
+                  <span class="step-dot">B</span>
+                  <strong>Arrivée</strong>
+                </div>
+                <p class="meta" id="routeEndText">Ensuite clique l’arrivée</p>
+              </div>
             </div>
+
+            <p class="coach" id="streetPickHint">Étape 2 — clique le <strong>départ</strong> sur la carte.</p>
+
             <div class="row">
-              <button id="btnStartPath" type="button" class="ghost">Points manuels</button>
-              <button id="btnClearPath" type="button" class="ghost">Effacer le tracé</button>
+              <button id="btnClearPath" type="button" class="ghost">Recommencer</button>
+              <button id="btnStartPath" type="button" class="ghost" title="Mode avancé">Points manuels</button>
             </div>
-            <p class="block-desc" id="streetPickHint">Clique « Début de rue », puis un point sur la carte ; ensuite « Fin de rue ».</p>
-            <label class="full">Points du trajet
-              <textarea id="routePath" rows="3" placeholder="36.80,10.18 ; 36.81,10.19"></textarea>
-            </label>
-            <button id="btnAddRoute" type="button" class="btn-primary">Enregistrer la ligne</button>
+            <button id="btnPickStart" type="button" hidden>Début</button>
+            <button id="btnPickEnd" type="button" hidden>Fin</button>
+            <button id="btnAddRoute" type="button" class="btn-primary" disabled>Enregistrer la ligne</button>
           </div>
         </section>
 

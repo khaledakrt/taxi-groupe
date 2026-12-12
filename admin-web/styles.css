@@ -352,6 +352,63 @@ button.btn-primary:disabled {
   cursor: not-allowed;
 }
 
+.type-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.type-btn {
+  background: #eef2f0;
+  color: var(--brand-dark);
+  border: 2px solid transparent;
+  min-height: 48px;
+  font-size: 0.92rem;
+}
+.type-btn.is-active {
+  background: #e7f5ef;
+  border-color: var(--brand);
+  color: var(--brand-dark);
+  box-shadow: inset 0 0 0 1px rgba(11, 110, 79, 0.15);
+}
+.type-btn[data-kind="highway"].is-active {
+  background: #eef2ff;
+  border-color: #3b5bdb;
+  color: #243b8a;
+}
+.big-coach {
+  display: grid;
+  gap: 4px;
+  margin: 10px 0 12px;
+  padding: 14px 14px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #e7f5ef, #fff7ef);
+  border: 1px solid var(--line);
+}
+.big-coach strong {
+  font-size: 1.05rem;
+  color: var(--brand-dark);
+}
+.big-coach span {
+  color: var(--muted);
+  font-size: 0.86rem;
+  line-height: 1.35;
+}
+.toast-ok {
+  margin: 0 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--ok-soft);
+  color: var(--ok);
+  font-weight: 600;
+  font-size: 0.88rem;
+}
+.toast-ok[hidden] { display: none !important; }
+.badge-highway {
+  background: #e7ecff;
+  color: #243b8a;
+}
+
 .list { display: grid; gap: 8px; }
 
 /* —— Cards / rows —— */

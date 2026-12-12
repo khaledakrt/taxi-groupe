@@ -70,7 +70,7 @@
             <ol class="steps">
               <li><strong>Villes</strong> — nom + clic centre sur la carte</li>
               <li><strong>Zones</strong> — nom + clic centre sur la carte</li>
-              <li><strong>Lignes</strong> — clic départ (A) puis arrivée (B)</li>
+              <li><strong>Lignes</strong> — Rue ou Autoroute · 2 clics · auto</li>
               <li><strong>Utilisateurs</strong> — suivre les comptes inscrits</li>
             </ol>
           </div>
@@ -201,69 +201,59 @@
 
         <!-- ROUTES -->
         <section class="view-panel" data-view="routes" id="panel-routes">
-          <div class="block">
-            <div class="block-head">
-              <div>
-                <h2>Liste des lignes</h2>
-                <p class="block-desc">Trajets fixes déjà créés</p>
-              </div>
-            </div>
-            <div id="routesList" class="list"></div>
-          </div>
-
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Nouvelle ligne</h2>
-                <p class="block-desc">Clique départ, puis arrivée sur la carte</p>
+                <h2>Créer une ligne</h2>
+                <p class="block-desc">Choisis le type, puis 2 clics sur la carte</p>
               </div>
             </div>
-            <ol class="wizard-steps" id="routeSteps">
-              <li class="is-active" data-step="1">Infos</li>
-              <li data-step="2">Départ</li>
-              <li data-step="3">Arrivée</li>
-              <li data-step="4">Sauver</li>
-            </ol>
-            <div class="form-grid">
-              <label>Ville
-                <select id="routeCity"></select>
-              </label>
-              <label>Zone
-                <select id="routeRegion"></select>
-              </label>
-              <label class="full">Nom de la ligne
-                <input id="routeName" placeholder="Se remplit après les 2 clics" />
-              </label>
+
+            <div class="type-toggle" id="routeKindToggle" role="group" aria-label="Type de trajet">
+              <button type="button" class="type-btn is-active" data-kind="street">Rue / avenue</button>
+              <button type="button" class="type-btn" data-kind="highway">Autoroute</button>
             </div>
+
+            <label class="full">Ville (optionnel — détectée auto)
+              <select id="routeCity"></select>
+            </label>
+            <select id="routeRegion" hidden></select>
+            <input id="routeName" type="hidden" />
             <input id="routeDesc" type="hidden" value="" />
             <textarea id="routePath" hidden></textarea>
 
+            <div class="big-coach" id="streetPickHint">
+              <strong>1 · Clique le départ</strong>
+              <span>Ensuite clique l’arrivée — la ligne se crée toute seule</span>
+            </div>
+
             <div class="route-flow">
               <div class="status-card" id="routeStartCard">
-                <div class="status-top">
-                  <span class="step-dot">A</span>
-                  <strong>Départ</strong>
-                </div>
-                <p class="meta" id="routeStartText">Clique le point de départ sur la carte</p>
+                <div class="status-top"><span class="step-dot">A</span><strong>Départ</strong></div>
+                <p class="meta" id="routeStartText">En attente…</p>
               </div>
               <div class="status-card" id="routeEndCard">
-                <div class="status-top">
-                  <span class="step-dot">B</span>
-                  <strong>Arrivée</strong>
-                </div>
-                <p class="meta" id="routeEndText">Ensuite clique l’arrivée</p>
+                <div class="status-top"><span class="step-dot">B</span><strong>Arrivée</strong></div>
+                <p class="meta" id="routeEndText">En attente…</p>
               </div>
             </div>
 
-            <p class="coach" id="streetPickHint">Étape 2 — clique le <strong>départ</strong> sur la carte.</p>
-
-            <div class="row">
-              <button id="btnClearPath" type="button" class="ghost">Recommencer</button>
-              <button id="btnStartPath" type="button" class="ghost" title="Mode avancé">Points manuels</button>
-            </div>
+            <p class="toast-ok" id="routeToast" hidden></p>
+            <button id="btnClearPath" type="button" class="ghost" style="width:100%">Recommencer</button>
+            <button id="btnAddRoute" type="button" hidden>Enregistrer</button>
+            <button id="btnStartPath" type="button" hidden>Manuel</button>
             <button id="btnPickStart" type="button" hidden>Début</button>
             <button id="btnPickEnd" type="button" hidden>Fin</button>
-            <button id="btnAddRoute" type="button" class="btn-primary" disabled>Enregistrer la ligne</button>
+          </div>
+
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Lignes créées</h2>
+                <p class="block-desc">Rues et autoroutes</p>
+              </div>
+            </div>
+            <div id="routesList" class="list"></div>
           </div>
         </section>
 

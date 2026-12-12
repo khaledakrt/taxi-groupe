@@ -20,6 +20,9 @@ let streetEnd = null;
 let streetStartMarker = null;
 let streetEndMarker = null;
 let placeMarker = null; // marqueur centre ville / zone
+/** 'street' | 'highway' */
+let routeKind = "street";
+let routeSaving = false;
 
 const map = L.map("map").setView([36.8065, 10.1815], 12);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -138,50 +141,68 @@ function updateRegionStatus() {
   else setWizardStep("regionSteps", 1);
 }
 
+function findCityAt(lat, lng) {
+  return (
+    catalog.cities.find(
+      (c) => lat >= c.minLat && lat <= c.maxLat && lng >= c.minLng && lng <= c.maxLng
+    ) || null
+  );
+}
+
+function findRegionAt(lat, lng, cityId) {
+  const regions = catalog.regions.filter((r) => !cityId || r.cityId === cityId);
+  return (
+    regions.find(
+      (r) => lat >= r.minLat && lat <= r.maxLat && lng >= r.minLng && lng <= r.maxLng
+    ) || null
+  );
+}
+
+function showRouteToast(message) {
+  const el = document.getElementById("routeToast");
+  if (!el) return;
+  el.hidden = false;
+  el.textContent = message;
+  clearTimeout(showRouteToast._t);
+  showRouteToast._t = setTimeout(() => {
+    el.hidden = true;
+  }, 3500);
+}
+
 function updateRouteWizard() {
   const startText = document.getElementById("routeStartText");
   const endText = document.getElementById("routeEndText");
   const startCard = document.getElementById("routeStartCard");
   const endCard = document.getElementById("routeEndCard");
   const hint = document.getElementById("streetPickHint");
-  const saveBtn = document.getElementById("btnAddRoute");
-  const cityOk = !!document.getElementById("routeCity")?.value;
-  const nameOk = !!document.getElementById("routeName")?.value?.trim();
+  const kindLabel = routeKind === "highway" ? "autoroute" : "rue";
 
   if (startText) {
     startText.textContent = streetStart
       ? streetStart.name || `${streetStart.lat.toFixed(5)}, ${streetStart.lng.toFixed(5)}`
-      : "Clique le point de départ sur la carte";
+      : "En attente…";
   }
   if (endText) {
     endText.textContent = streetEnd
       ? streetEnd.name || `${streetEnd.lat.toFixed(5)}, ${streetEnd.lng.toFixed(5)}`
-      : "Ensuite clique l’arrivée";
+      : "En attente…";
   }
   startCard?.classList.toggle("is-ready", !!streetStart);
-  startCard?.classList.toggle("is-wait", !streetStart && streetPickMode === "start");
+  startCard?.classList.toggle("is-wait", !streetStart);
   endCard?.classList.toggle("is-ready", !!streetEnd);
   endCard?.classList.toggle("is-wait", !!streetStart && !streetEnd);
 
-  if (!cityOk) {
-    setWizardStep("routeSteps", 1);
-    if (hint) hint.innerHTML = "Étape 1 — choisis la <strong>ville</strong> (et la zone si besoin).";
-  } else if (!streetStart) {
-    setWizardStep("routeSteps", 2);
-    if (hint) hint.innerHTML = "Étape 2 — clique le <strong>départ (A)</strong> sur la carte.";
-  } else if (!streetEnd) {
-    setWizardStep("routeSteps", 3);
-    if (hint) hint.innerHTML = "Étape 3 — clique l’<strong>arrivée (B)</strong> sur la carte.";
-  } else {
-    setWizardStep("routeSteps", 4);
-    if (hint) {
-      hint.innerHTML = nameOk
-        ? "Étape 4 — vérifie le nom, puis <strong>enregistre</strong>."
-        : "Étape 4 — donne un <strong>nom</strong> à la ligne, puis enregistre.";
+  if (hint) {
+    if (routeSaving) {
+      hint.innerHTML = `<strong>Création…</strong><span>Calcul du trajet ${kindLabel}</span>`;
+    } else if (!streetStart) {
+      hint.innerHTML = `<strong>1 · Clique le départ</strong><span>Puis l’arrivée — création auto (${kindLabel})</span>`;
+    } else if (!streetEnd) {
+      hint.innerHTML = `<strong>2 · Clique l’arrivée</strong><span>La ${kindLabel} sera créée automatiquement</span>`;
+    } else {
+      hint.innerHTML = `<strong>Prêt</strong><span>Tu peux recommencer pour une autre ligne</span>`;
     }
   }
-
-  if (saveBtn) saveBtn.disabled = !(streetStart && streetEnd && (nameOk || (streetStart.name && streetEnd.name)));
 }
 
 function armRouteDrawing() {
@@ -496,11 +517,19 @@ async function loadOtps() {
 }
 
 function fillCitySelects() {
+  const prevRouteCity = routeCity.value;
+  const prevRegionCity = regionCity.value;
   const options = catalog.cities
     .map((c) => `<option value="${c.id}">${c.name}</option>`)
     .join("");
-  routeCity.innerHTML = options;
+  routeCity.innerHTML = `<option value="">Auto (détectée au clic)</option>` + options;
   regionCity.innerHTML = options;
+  if (prevRouteCity && [...routeCity.options].some((o) => o.value === prevRouteCity)) {
+    routeCity.value = prevRouteCity;
+  }
+  if (prevRegionCity && [...regionCity.options].some((o) => o.value === prevRegionCity)) {
+    regionCity.value = prevRegionCity;
+  }
 }
 
 function fillRegionSelect() {
@@ -549,10 +578,10 @@ const VIEW_META = {
   routes: {
     section: "Réseau · étape 3",
     title: "Lignes",
-    subtitle: "Clique départ (A) puis arrivée (B) — le trajet suit les rues",
+    subtitle: "Rue ou autoroute · 2 clics · création automatique",
     map: true,
     mapLabel: "Carte — lignes",
-    mapHint: "1er clic = départ · 2e clic = arrivée"
+    mapHint: "1er clic = départ · 2e clic = arrivée · auto"
   },
   catalog: {
     section: "Données",
@@ -665,28 +694,32 @@ function render() {
       })
       .join("") || `<div class="empty">Aucune région pour cette ville</div>`;
 
-  const routes = catalog.routes.filter((r) => r.cityId === selectedCity);
+  const routes = selectedCity
+    ? catalog.routes.filter((r) => r.cityId === selectedCity)
+    : catalog.routes;
   routesList.innerHTML =
     routes
       .map((r) => {
-        const regionName =
-          catalog.regions.find((x) => x.id === r.regionId)?.name || r.regionId || "—";
+        const cityName = catalog.cities.find((c) => c.id === r.cityId)?.name || r.cityId;
+        const isHighway = r.kind === "highway";
         return `
       <div class="card">
         <div class="card-top">
           <div>
             <strong>${r.name}</strong>
-            <div class="meta">${regionName} · ${(r.path || []).length} points</div>
+            <div class="meta">${cityName} · ${(r.path || []).length} pts</div>
           </div>
+          <span class="badge ${isHighway ? "badge-highway" : "badge-ok"}">${
+            isHighway ? "Autoroute" : "Rue"
+          }</span>
         </div>
-        <div class="meta" style="margin-top:6px">${r.description || "Trajet fixe"}</div>
         <div class="actions">
-          <button type="button" data-focus-route="${r.id}">Voir sur carte</button>
+          <button type="button" data-focus-route="${r.id}">Voir</button>
           <button type="button" class="danger" data-del-route="${r.id}">Supprimer</button>
         </div>
       </div>`;
       })
-      .join("") || `<div class="empty">Aucune ligne — crée-en une ci-dessous</div>`;
+      .join("") || `<div class="empty">Aucune ligne — 2 clics sur la carte pour en créer</div>`;
 
   drawRoutesOnMap();
 }
@@ -713,7 +746,11 @@ function drawRoutesOnMap() {
   catalog.routes.forEach((r) => {
     if (!r.path?.length) return;
     const latlngs = r.path.map(([lat, lng]) => [lat, lng]);
-    const line = L.polyline(latlngs, { color: "#0B6E4F", weight: 5 }).bindPopup(`Ligne : ${r.name}`);
+    const isHighway = r.kind === "highway";
+    const line = L.polyline(latlngs, {
+      color: isHighway ? "#3b5bdb" : "#0B6E4F",
+      weight: isHighway ? 6 : 5
+    }).bindPopup(`${isHighway ? "Autoroute" : "Rue"} : ${r.name}`);
     line.addTo(map);
     routeLayers.push(line);
   });
@@ -860,26 +897,90 @@ async function placeStreetEndpoint(which, latlng) {
   updateRouteWizard();
   if (streetStart && streetEnd) {
     streetPickMode = null;
-    setStreetPickMode(null);
-    const hint = document.getElementById("streetPickHint");
-    if (hint) hint.innerHTML = "Calcul du trajet sur les rues…";
-    try {
-      const path = await snapToRoads([
-        [streetStart.lat, streetStart.lng],
-        [streetEnd.lat, streetEnd.lng]
-      ]);
-      draftPath = path;
-      routePath.value = path.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(" ; ");
-      if (draftLine) map.removeLayer(draftLine);
-      draftLine = L.polyline(path, { color: "#F4A261", weight: 5 }).addTo(map);
-      map.fitBounds(draftLine.getBounds().pad(0.15));
-      updateRouteWizard();
-    } catch (err) {
-      alert("Trajet calculé en ligne droite (" + (err.message || err) + ")");
-      updateRouteWizard();
-    }
+    await autoCreateRouteFromEnds();
   } else if (which === "start") {
     setStreetPickMode("end");
+  }
+}
+
+async function autoCreateRouteFromEnds() {
+  if (!streetStart || !streetEnd || routeSaving) return;
+  routeSaving = true;
+  updateRouteWizard();
+
+  const midLat = (streetStart.lat + streetEnd.lat) / 2;
+  const midLng = (streetStart.lng + streetEnd.lng) / 2;
+  let cityId = routeCity.value;
+  if (!cityId) {
+    const detected =
+      findCityAt(streetStart.lat, streetStart.lng) ||
+      findCityAt(streetEnd.lat, streetEnd.lng) ||
+      findCityAt(midLat, midLng);
+    cityId = detected?.id || catalog.cities[0]?.id || "";
+    if (cityId) routeCity.value = cityId;
+  }
+  if (!cityId) {
+    routeSaving = false;
+    alert("Ajoute d’abord une ville, puis recrée la ligne.");
+    clearDraft();
+    return;
+  }
+
+  fillRegionSelect();
+  const region =
+    findRegionAt(midLat, midLng, cityId) ||
+    findRegionAt(streetStart.lat, streetStart.lng, cityId);
+  const regionId = region?.id || routeRegion.value || "";
+  if (regionId) routeRegion.value = regionId;
+
+  const kindLabel = routeKind === "highway" ? "Autoroute" : "Rue";
+  const name =
+    streetStart.name && streetEnd.name
+      ? `${streetStart.name} → ${streetEnd.name}`
+      : `${kindLabel} ${new Date().toLocaleTimeString("fr-TN", { hour: "2-digit", minute: "2-digit" })}`;
+  document.getElementById("routeName").value = name;
+
+  try {
+    const path = await snapToRoads(
+      [
+        [streetStart.lat, streetStart.lng],
+        [streetEnd.lat, streetEnd.lng]
+      ],
+      routeKind
+    );
+    draftPath = path;
+    if (routePath) {
+      routePath.value = path.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(" ; ");
+    }
+    if (draftLine) map.removeLayer(draftLine);
+    draftLine = L.polyline(path, {
+      color: routeKind === "highway" ? "#3b5bdb" : "#F4A261",
+      weight: routeKind === "highway" ? 6 : 5
+    }).addTo(map);
+    map.fitBounds(draftLine.getBounds().pad(0.15));
+
+    catalog.routes.push({
+      id: uniqueId(`${cityId}_${slugify(name)}`, catalog.routes.map((r) => r.id)),
+      cityId,
+      regionId,
+      name,
+      description: `${kindLabel} · ${name}`,
+      kind: routeKind,
+      path
+    });
+    saveCatalog();
+    showRouteToast(`✓ ${kindLabel} créée : ${name}`);
+    // Prépare la prochaine ligne
+    setTimeout(() => {
+      clearDraft();
+      routeSaving = false;
+      updateRouteWizard();
+    }, 600);
+  } catch (err) {
+    routeSaving = false;
+    alert("Impossible de créer le trajet : " + (err.message || err));
+    updateRouteWizard();
+    setStreetPickMode("start");
   }
 }
 
@@ -1109,19 +1210,14 @@ document.getElementById("btnAddRegion").onclick = () => {
 document.getElementById("btnStartPath").onclick = () => {
   drawing = false;
   clearDraft();
-  streetPickMode = null;
-  drawing = true;
-  const hint = document.getElementById("streetPickHint");
-  if (hint) {
-    hint.innerHTML = "Mode avancé — clique plusieurs points, puis double-clic pour finir.";
-  }
-  const saveBtn = document.getElementById("btnAddRoute");
-  if (saveBtn) saveBtn.disabled = false;
 };
 
 document.getElementById("btnClearPath").onclick = () => {
   drawing = false;
+  routeSaving = false;
   clearDraft();
+  const toast = document.getElementById("routeToast");
+  if (toast) toast.hidden = true;
 };
 
 document.getElementById("btnPickStart")?.addEventListener("click", () => {
@@ -1165,59 +1261,32 @@ document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
 });
 
 document.getElementById("btnAddRoute").onclick = async () => {
-  const cityId = routeCity.value;
-  const regionId = routeRegion.value || "";
-  let name = document.getElementById("routeName").value.trim();
-  if (!name && streetStart?.name && streetEnd?.name) {
-    name = `${streetStart.name} → ${streetEnd.name}`;
-    document.getElementById("routeName").value = name;
-  }
-  const description = document.getElementById("routeDesc").value.trim();
-  const waypoints = parsePath(routePath.value);
-  if (!cityId) {
-    alert("Choisis une ville");
-    return;
-  }
-  if (!name) {
-    alert("Donne un nom à la ligne");
-    return;
-  }
-  if (waypoints.length < 2) {
-    alert("Clique le départ puis l’arrivée sur la carte");
-    return;
-  }
-  const btn = document.getElementById("btnAddRoute");
-  btn.disabled = true;
-  btn.textContent = "Enregistrement…";
-  try {
-    const path = draftPath.length >= 2 ? draftPath : await snapToRoads(waypoints);
-    catalog.routes.push({
-      id: uniqueId(`${cityId}_${slugify(name)}`, catalog.routes.map((r) => r.id)),
-      cityId,
-      regionId,
-      name,
-      description: description || name,
-      path
-    });
-    drawing = false;
-    document.getElementById("routeName").value = "";
-    document.getElementById("routeDesc").value = "";
-    clearDraft();
-    saveCatalog();
-  } catch (err) {
-    alert("Impossible d’enregistrer: " + (err.message || err));
-  } finally {
-    btn.textContent = "Enregistrer la ligne";
-    updateRouteWizard();
-  }
+  if (streetStart && streetEnd) await autoCreateRouteFromEnds();
 };
 
-/** Colle le tracé au réseau routier (voiture) via OSRM. */
-async function snapToRoads(waypoints) {
+document.getElementById("routeKindToggle")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-kind]");
+  if (!btn) return;
+  routeKind = btn.dataset.kind === "highway" ? "highway" : "street";
+  document.querySelectorAll("#routeKindToggle .type-btn").forEach((b) => {
+    b.classList.toggle("is-active", b.dataset.kind === routeKind);
+  });
+  clearDraft();
+  updateRouteWizard();
+});
+
+/** Colle le tracé au réseau routier (voiture / autoroute) via OSRM. */
+async function snapToRoads(waypoints, kind = "street") {
   const coords = waypoints.map(([lat, lng]) => `${lng},${lat}`).join(";");
-  const url =
+  // driving suit les routes + autoroutes ; pour autoroute on garde le profil voiture
+  // (OSRM public choisit souvent l’A1/A3 sur les longs trajets)
+  let url =
     `https://router.project-osrm.org/route/v1/driving/${coords}` +
-    `?overview=full&geometries=geojson`;
+    `?overview=full&geometries=geojson&steps=false`;
+  if (kind === "highway") {
+    // Évite les ferries / chemins trop locaux quand possible
+    url += "&exclude=ferry";
+  }
   const res = await fetch(url);
   if (!res.ok) throw new Error("OSRM HTTP " + res.status);
   const data = await res.json();
@@ -1225,12 +1294,13 @@ async function snapToRoads(waypoints) {
     throw new Error(data.message || data.code || "itinéraire introuvable");
   }
   const all = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-  const step = Math.max(1, Math.floor(all.length / 120));
+  const maxPts = kind === "highway" ? 80 : 120;
+  const step = Math.max(1, Math.floor(all.length / maxPts));
   const out = [];
   for (let i = 0; i < all.length; i += step) out.push(all[i]);
   const last = all[all.length - 1];
   const prev = out[out.length - 1];
-  if (prev[0] !== last[0] || prev[1] !== last[1]) out.push(last);
+  if (!prev || prev[0] !== last[0] || prev[1] !== last[1]) out.push(last);
   return out;
 }
 

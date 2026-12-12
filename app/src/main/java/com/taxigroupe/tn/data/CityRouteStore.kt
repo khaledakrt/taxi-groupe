@@ -254,12 +254,7 @@ class CityRouteStore private constructor(context: Context) {
         }
     }
 
-    private fun fallbackRegions(): List<Region> = listOf(
-        Region("tunis_centre", "tunis", "Centre / Bab Bhar", 36.79, 36.825, 10.15, 10.205),
-        Region("tunis_lac", "tunis", "Lac / Charguia", 36.82, 36.86, 10.20, 10.27),
-        Region("tunis_nord", "tunis", "Ariana / Nord", 36.825, 36.88, 10.17, 10.22),
-        Region("tunis_est", "tunis", "Marsa / Carthage", 36.84, 36.90, 10.26, 10.34)
-    )
+    private fun fallbackRegions(): List<Region> = TunisRegionPolygons.all
 
     /** Accepte path: [[lat,lng],...] (admin web) ou [{lat,lng},...] */
     private fun normalizeRouteJson(o: JSONObject): JSONObject {
@@ -294,26 +289,80 @@ class CityRouteStore private constructor(context: Context) {
         maxLng = o.getDouble("maxLng")
     )
 
-    private fun parseRegion(o: JSONObject): Region = Region(
-        id = o.getString("id"),
-        cityId = o.getString("cityId"),
-        name = o.getString("name"),
-        minLat = o.getDouble("minLat"),
-        maxLat = o.getDouble("maxLat"),
-        minLng = o.getDouble("minLng"),
-        maxLng = o.getDouble("maxLng"),
-        enabled = o.optBoolean("enabled", true)
-    )
+    private fun parseRegion(o: JSONObject): Region {
+        val rings = mutableListOf<List<LatLngPoint>>()
+        val polygonsArr = o.optJSONArray("polygons")
+        if (polygonsArr != null) {
+            for (i in 0 until polygonsArr.length()) {
+                val ring = parseLatLngList(polygonsArr.optJSONArray(i))
+                if (ring.size >= 3) rings += ring
+            }
+        }
+        if (rings.isEmpty()) {
+            val single = parseLatLngList(o.optJSONArray("polygon"))
+            if (single.size >= 3) rings += single
+        }
+        return if (rings.isNotEmpty()) {
+            Region.fromPolygons(
+                id = o.getString("id"),
+                cityId = o.getString("cityId"),
+                name = o.getString("name"),
+                rings = rings,
+                enabled = o.optBoolean("enabled", true)
+            )
+        } else {
+            Region(
+                id = o.getString("id"),
+                cityId = o.getString("cityId"),
+                name = o.getString("name"),
+                minLat = o.getDouble("minLat"),
+                maxLat = o.getDouble("maxLat"),
+                minLng = o.getDouble("minLng"),
+                maxLng = o.getDouble("maxLng"),
+                enabled = o.optBoolean("enabled", true)
+            )
+        }
+    }
 
-    private fun regionToJson(region: Region): JSONObject = JSONObject()
-        .put("id", region.id)
-        .put("cityId", region.cityId)
-        .put("name", region.name)
-        .put("minLat", region.minLat)
-        .put("maxLat", region.maxLat)
-        .put("minLng", region.minLng)
-        .put("maxLng", region.maxLng)
-        .put("enabled", region.enabled)
+    private fun parseLatLngList(arr: JSONArray?): List<LatLngPoint> {
+        if (arr == null) return emptyList()
+        val out = mutableListOf<LatLngPoint>()
+        for (i in 0 until arr.length()) {
+            val item = arr.get(i)
+            when (item) {
+                is JSONArray -> if (item.length() >= 2) {
+                    out += LatLngPoint(item.getDouble(0), item.getDouble(1))
+                }
+                is JSONObject -> out += LatLngPoint(item.getDouble("lat"), item.getDouble("lng"))
+            }
+        }
+        return out
+    }
+
+    private fun regionToJson(region: Region): JSONObject {
+        val rings = region.rings()
+        val poly = JSONArray()
+        (rings.firstOrNull() ?: emptyList()).forEach { p ->
+            poly.put(JSONArray().put(p.lat).put(p.lng))
+        }
+        val polygons = JSONArray()
+        rings.forEach { ring ->
+            val arr = JSONArray()
+            ring.forEach { p -> arr.put(JSONArray().put(p.lat).put(p.lng)) }
+            polygons.put(arr)
+        }
+        return JSONObject()
+            .put("id", region.id)
+            .put("cityId", region.cityId)
+            .put("name", region.name)
+            .put("minLat", region.minLat)
+            .put("maxLat", region.maxLat)
+            .put("minLng", region.minLng)
+            .put("maxLng", region.maxLng)
+            .put("polygon", poly)
+            .put("polygons", polygons)
+            .put("enabled", region.enabled)
+    }
 
     private fun parseRoute(o: JSONObject): TaxiRoute {
         val pathArr = o.getJSONArray("path")
@@ -376,7 +425,7 @@ class CityRouteStore private constructor(context: Context) {
         private const val KEY_REGIONS = "regions"
         private const val KEY_ROUTES = "routes"
         private const val KEY_VERSION = "version"
-        private const val STORE_VERSION = 4
+        private const val STORE_VERSION = 7
 
         @Volatile
         private var instance: CityRouteStore? = null

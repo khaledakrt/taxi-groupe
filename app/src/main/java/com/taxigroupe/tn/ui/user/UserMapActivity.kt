@@ -64,7 +64,11 @@ class UserMapActivity : AppCompatActivity() {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedRouteId = if (position == 0) null else nearbyRoutes.getOrNull(position - 1)?.id
                 binding.routeHint.text = selectedRouteId?.let { store.getRoute(it)?.description }.orEmpty()
-                pushRoutesToMap()
+                // Une ligne choisie → seulement celle-là, cadrée sur le map
+                pushRoutesToMap(fitSelected = selectedRouteId != null)
+                if (selectedRouteId == null) {
+                    leaflet.focusUser(userLat, userLng, 14)
+                }
                 currentRegion?.let { startListening(it, selectedRouteId) }
             }
 
@@ -164,8 +168,7 @@ class UserMapActivity : AppCompatActivity() {
 
     private fun applyRegion(region: Region) {
         currentRegion = region
-        val cityName = store.getCities().firstOrNull { it.id == region.cityId }?.name ?: region.cityId
-        binding.cityText.text = getString(R.string.current_region, cityName, region.name)
+        binding.cityText.text = region.name
         nearbyRoutes = store.nearbyRoutes(
             cityId = region.cityId,
             userLat = userLat,
@@ -177,7 +180,9 @@ class UserMapActivity : AppCompatActivity() {
         leaflet.whenReady {
             leaflet.showRegion(region)
             leaflet.showUser(userLat, userLng)
-            pushRoutesToMap()
+            // Ouverture : zoom sur ma position (pas toute la wilaya)
+            leaflet.focusUser(userLat, userLng, 14)
+            pushRoutesToMap(fitSelected = false)
         }
         startListening(region, selectedRouteId)
         if (AppConfig.DEMO_MODE) {
@@ -189,10 +194,10 @@ class UserMapActivity : AppCompatActivity() {
         }
     }
 
-    private fun pushRoutesToMap() {
+    private fun pushRoutesToMap(fitSelected: Boolean = false) {
         val routes = if (selectedRouteId == null) nearbyRoutes
         else nearbyRoutes.filter { it.id == selectedRouteId }
-        leaflet.showRoutes(routes)
+        leaflet.showRoutes(routes, fit = fitSelected && selectedRouteId != null)
     }
 
     private fun setupRouteSpinner() {

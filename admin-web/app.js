@@ -162,18 +162,23 @@ function drawRoutesOnMap() {
     routeLayers.push(rect);
   });
   catalog.regions.forEach((r) => {
-    const bounds = [
-      [r.minLat, r.minLng],
-      [r.maxLat, r.maxLng]
-    ];
-    const rect = L.rectangle(bounds, {
+    const ring =
+      r.polygon?.length >= 3
+        ? r.polygon
+        : [
+            [r.minLat, r.minLng],
+            [r.minLat, r.maxLng],
+            [r.maxLat, r.maxLng],
+            [r.maxLat, r.minLng]
+          ];
+    const poly = L.polygon(ring, {
       color: "#E76F51",
       weight: 2,
       dashArray: "2 4",
-      fillOpacity: 0.06
-    }).bindPopup(`Région : ${r.name}`);
-    rect.addTo(map);
-    routeLayers.push(rect);
+      fillOpacity: 0.08
+    }).bindPopup(`Quartier : ${r.name}`);
+    poly.addTo(map);
+    routeLayers.push(poly);
   });
 }
 
@@ -255,14 +260,26 @@ document.getElementById("btnAddRegion").onclick = () => {
     alert("Région déjà existante");
     return;
   }
+  // Polygone quartier (octogone) — pas un simple rectangle
+  const polygon = [];
+  for (let i = 0; i < 8; i++) {
+    const a = (Math.PI * 2 * i) / 8;
+    const rx = delta * (0.85 + 0.15 * Math.cos(a * 3));
+    const ry = delta * (0.85 + 0.15 * Math.sin(a * 2));
+    polygon.push([center.lat + ry * Math.sin(a), center.lng + rx * Math.cos(a)]);
+  }
+  polygon.push(polygon[0]);
+  const lats = polygon.map((p) => p[0]);
+  const lngs = polygon.map((p) => p[1]);
   catalog.regions.push({
     id,
     cityId,
     name,
-    minLat: center.lat - delta,
-    maxLat: center.lat + delta,
-    minLng: center.lng - delta,
-    maxLng: center.lng + delta,
+    minLat: Math.min(...lats),
+    maxLat: Math.max(...lats),
+    minLng: Math.min(...lngs),
+    maxLng: Math.max(...lngs),
+    polygon,
     enabled: true
   });
   saveCatalog();

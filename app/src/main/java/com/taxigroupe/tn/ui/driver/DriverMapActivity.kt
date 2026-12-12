@@ -37,6 +37,8 @@ class DriverMapActivity : AppCompatActivity() {
     private var regionId: String = ""
     private var regionName: String = ""
     private var currentRegion: Region? = null
+    private var driverLat = 36.8065
+    private var driverLng = 10.1815
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -68,7 +70,9 @@ class DriverMapActivity : AppCompatActivity() {
     }
 
     private fun loadDemoRegionRoutes() {
-        val region = store.resolveRegion(36.8065, 10.1815)
+        driverLat = 36.8065
+        driverLng = 10.1815
+        val region = store.resolveRegion(driverLat, driverLng)
             ?: store.getRegions().firstOrNull()
         if (region == null) {
             binding.cityText.text = getString(R.string.unknown_region)
@@ -88,9 +92,9 @@ class DriverMapActivity : AppCompatActivity() {
         val fused = LocationServices.getFusedLocationProviderClient(this)
         try {
             fused.lastLocation.addOnSuccessListener { location ->
-                val lat = location?.latitude ?: 36.8065
-                val lng = location?.longitude ?: 10.1815
-                val region = store.resolveRegion(lat, lng)
+                driverLat = location?.latitude ?: 36.8065
+                driverLng = location?.longitude ?: 10.1815
+                val region = store.resolveRegion(driverLat, driverLng)
                 if (region == null) {
                     binding.cityText.text = getString(R.string.unknown_region)
                     regionRoutes = emptyList()
@@ -110,11 +114,13 @@ class DriverMapActivity : AppCompatActivity() {
         regionId = region.id
         regionName = region.name
         regionRoutes = store.getRoutesForRegion(region)
-        binding.cityText.text = getString(R.string.current_region, cityName, region.name)
+        binding.cityText.text = region.name
         leaflet.whenReady {
             leaflet.showRegion(region)
+            leaflet.showUser(driverLat, driverLng)
+            leaflet.focusUser(driverLat, driverLng, 14)
             setupRouteSpinner()
-            drawSelectedRoute()
+            drawSelectedRoute(fit = false)
         }
     }
 
@@ -137,7 +143,7 @@ class DriverMapActivity : AppCompatActivity() {
                     position: Int,
                     id: Long
                 ) {
-                    drawSelectedRoute()
+                    drawSelectedRoute(fit = true)
                 }
 
                 override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
@@ -148,11 +154,10 @@ class DriverMapActivity : AppCompatActivity() {
     private fun selectedRoute(): TaxiRoute? =
         regionRoutes.getOrNull(binding.routeSpinner.selectedItemPosition)
 
-    private fun drawSelectedRoute() {
+    private fun drawSelectedRoute(fit: Boolean = true) {
         val route = selectedRoute() ?: return
-        leaflet.showRoutes(listOf(route))
-        val mid = route.path.getOrNull(route.path.size / 2)
-        if (mid != null) leaflet.showUser(mid.lat, mid.lng)
+        leaflet.showRoutes(listOf(route), fit = fit)
+        leaflet.showUser(driverLat, driverLng)
     }
 
     private fun goOnline() {

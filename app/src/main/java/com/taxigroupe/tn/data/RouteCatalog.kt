@@ -15,7 +15,7 @@ object RouteCatalog {
         TaxiRoute(
             id = "tunis_lac_centre",
             cityId = "tunis",
-            regionId = "tunis_lac",
+            regionId = "tunis_ariana",
             name = "Lac ↔ Centre-ville",
             description = "Berges du Lac → Avenue Habib Bourguiba",
             path = listOf(
@@ -37,7 +37,7 @@ object RouteCatalog {
         TaxiRoute(
             id = "tunis_ariana_centre",
             cityId = "tunis",
-            regionId = "tunis_nord",
+            regionId = "tunis_ariana",
             name = "Ariana ↔ Centre",
             description = "Ariana Ville → Tunis Centre",
             path = listOf(
@@ -56,7 +56,7 @@ object RouteCatalog {
         TaxiRoute(
             id = "tunis_marsa_lac",
             cityId = "tunis",
-            regionId = "tunis_est",
+            regionId = "tunis_ariana",
             name = "La Marsa ↔ Lac",
             description = "La Marsa → Les Berges du Lac",
             path = listOf(

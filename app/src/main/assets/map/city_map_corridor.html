@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <link rel="stylesheet" href="leaflet.css" />
+  <style>
+    html, body, #map { margin: 0; height: 100%; width: 100%; background: #dce3e8; }
+    .taxi-icon {
+      background: #f4a261;
+      border: 2px solid #1b1b1b;
+      border-radius: 50%;
+      width: 26px !important;
+      height: 26px !important;
+      box-shadow: 0 1px 4px rgba(0,0,0,.35);
+    }
+    .leaflet-container { background: #dce3e8; }
+    #regionMask {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 450;
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+  <script src="leaflet.js"></script>
+  <script>
+    const map = L.map("map", {
+      zoomControl: true,
+      maxBoundsViscosity: 0.85
+    }).setView([36.8065, 10.1815], 13);
+
+    const osm = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution: "&copy; OpenStreetMap"
+    });
+    const osmFr = L.tileLayer("https://{s}.tile.openstreetmap.fr/osmfr/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      subdomains: "abc",
+      attribution: "&copy; OpenStreetMap France"
+    });
+    osm.addTo(map);
+    let switched = false;
+    osm.on("tileerror", function () {
+      if (!switched) {
+        switched = true;
+        map.removeLayer(osm);
+        osmFr.addTo(map);
+      }
+    });
+
+    let routeLayers = [];
+    let borderLayers = [];
+    let userMarker = null;
+    const taxiMarkers = {};
+    /** Anneaux admin : [[lat,lng][], ...] */
+    let activeRings = [];
+    let lastRoutesPayload = [];
+
+    const maskCanvas = document.createElement("canvas");
+    maskCanvas.id = "regionMask";
+    map.getContainer().appendChild(maskCanvas);
+
+    function pointOf(p) {
+      if (!p) return null;
+      if (Array.isArray(p) && p.length >= 2) return [Number(p[0]), Number(p[1])];
+      if (p.lat != null && p.lng != null) return [Number(p.lat), Number(p.lng)];
+      return null;
+    }
+
+    function parseRing(raw) {
+      if (!raw || !raw.length) return [];
+      const out = [];
+      for (let i = 0; i < raw.length; i++) {
+        const pt = pointOf(raw[i]);
+        if (pt && !Number.isNaN(pt[0]) && !Number.isNaN(pt[1])) out.push(pt);
+      }
+      return out;
+    }
+
+    function parseRings(region) {
+      const rings = [];
+      if (region && Array.isArray(region.polygons)) {
+        region.polygons.forEach((r) => {
+          const ring = parseRing(r);
+          if (ring.length >= 3) rings.push(ring);
+        });
+      }
+      if (!rings.length && region) {
+        const one = parseRing(region.polygon);
+        if (one.length >= 3) rings.push(one);
+      }
+      if (!rings.length && region && region.minLat != null) {
+        rings.push([
+          [region.minLat, region.minLng],
+          [region.minLat, region.maxLng],
+          [region.maxLat, region.maxLng],
+          [region.maxLat, region.minLng]
+        ]);
+      }
+      return rings;
+    }
+
+    function pointInRing(lat, lng, ring) {
+      let inside = false;
+      for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+        const yi = ring[i][0], xi = ring[i][1];
+        const yj = ring[j][0], xj = ring[j][1];
+        const intersect =
+          yi > lat !== yj > lat &&
+          lng < ((xj - xi) * (lat - yi)) / (yj - yi + 1e-15) + xi;
+        if (intersect) inside = !inside;
+      }
+      return inside;
+    }
+
+    function isInsideZone(lat, lng) {
+      if (!activeRings.length) return true;
+      return activeRings.some((ring) => pointInRing(lat, lng, ring));
+    }
+
+    /** Intersection segment × arête du polygone (approx lat/lng plan). */
+    function segmentEdgeHit(a, b, c, d) {
+      const [y1, x1] = a, [y2, x2] = b, [y3, x3] = c, [y4, x4] = d;
+      const den = (x1 - x2) * (y3 - y4) - (y1 - y2) * (x3 - x4);
+      if (Math.abs(den) < 1e-15) return null;
+      const t = ((x1 - x3) * (y3 - y4) - (y1 - y3) * (x3 - x4)) / den;
+      const u = -((x1 - x2) * (y1 - y3) - (y1 - y2) * (x1 - x3)) / den;
+      if (t < 0 || t > 1 || u < 0 || u > 1) return null;
+      return [y1 + t * (y2 - y1), x1 + t * (x2 - x1)];
+    }
+
+    function borderCrossing(a, b) {
+      let best = null, bestT = 2;
+      activeRings.forEach((ring) => {
+        for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+          const hit = segmentEdgeHit(a, b, ring[j], ring[i]);
+          if (!hit) continue;
+          const t =
+            Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1]) < 1e-12
+              ? 0
+              : Math.hypot(hit[0] - a[0], hit[1] - a[1]) /
+                Math.hypot(b[0] - a[0], b[1] - a[1]);
+          if (t < bestT) {
+            bestT = t;
+            best = hit;
+          }
+        }
+      });
+      return best;
+    }
+
+    /** Coupe le trajet : uniquement les morceaux DANS la zone dispo. */
+    function clipPathToZone(latlngs) {
+      if (!activeRings.length || latlngs.length < 2) return [latlngs];
+      const segments = [];
+      let cur = [];
+      let prevInside = null;
+      let prev = null;
+      latlngs.forEach((ll) => {
+        const inside = isInsideZone(ll[0], ll[1]);
+        if (prev == null) {
+          if (inside) cur.push(ll);
+          prev = ll;
+          prevInside = inside;
+          return;
+        }
+        if (inside && prevInside) {
+          cur.push(ll);
+        } else if (inside && !prevInside) {
+          const hit = borderCrossing(prev, ll);
+          cur = hit ? [hit, ll] : [ll];
+        } else if (!inside && prevInside) {
+          const hit = borderCrossing(prev, ll);
+          if (hit) cur.push(hit);
+          if (cur.length >= 2) segments.push(cur);
+          cur = [];
+        }
+        prev = ll;
+        prevInside = inside;
+      });
+      if (cur.length >= 2) segments.push(cur);
+      return segments;
+    }
+
+    function redrawRegionMask() {
+      const size = map.getSize();
+      if (!size.x || !size.y) return;
+      const dpr = window.devicePixelRatio || 1;
+      maskCanvas.width = Math.round(size.x * dpr);
+      maskCanvas.height = Math.round(size.y * dpr);
+      maskCanvas.style.width = size.x + "px";
+      maskCanvas.style.height = size.y + "px";
+
+      const ctx = maskCanvas.getContext("2d");
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, size.x, size.y);
+
+      ctx.fillStyle = "rgba(55, 60, 66, 0.62)";
+      ctx.fillRect(0, 0, size.x, size.y);
+
+      if (!activeRings.length) return;
+
+      // Creuser chaque délégation (vraies frontières admin)
+      ctx.globalCompositeOperation = "destination-out";
+      activeRings.forEach((ring) => {
+        ctx.beginPath();
+        ring.forEach((ll, i) => {
+          const p = map.latLngToContainerPoint(L.latLng(ll[0], ll[1]));
+          if (i === 0) ctx.moveTo(p.x, p.y);
+          else ctx.lineTo(p.x, p.y);
+        });
+        ctx.closePath();
+        ctx.fill();
+      });
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    function drawBorders() {
+      borderLayers.forEach((l) => map.removeLayer(l));
+      borderLayers = [];
+      activeRings.forEach((ring) => {
+        borderLayers.push(
+          L.polygon(ring, {
+            color: "#0B6E4F",
+            weight: 2.5,
+            opacity: 0.95,
+            fillOpacity: 0,
+            interactive: false
+          }).addTo(map)
+        );
+      });
+    }
+
+    map.on("move zoom zoomend resize viewreset", redrawRegionMask);
+    map.whenReady(redrawRegionMask);
+
+    function setRegion(region) {
+      activeRings = parseRings(region);
+      drawBorders();
+      if (activeRings.length) {
+        const all = activeRings.flat();
+        const bounds = L.latLngBounds(all.map((p) => L.latLng(p[0], p[1])));
+        // Limite de pan = zone dispo, sans zoomer sur toute la wilaya
+        map.setMaxBounds(bounds.pad(0.25));
+        map.setMinZoom(11);
+      }
+      redrawRegionMask();
+      requestAnimationFrame(redrawRegionMask);
+      setTimeout(redrawRegionMask, 150);
+      setTimeout(redrawRegionMask, 400);
+      if (lastRoutesPayload.length) setRoutes(lastRoutesPayload, { fit: false });
+    }
+
+    function setCity(city) {
+      setRegion(city || {});
+    }
+
+    /** Zoom centré sur ma position (ouverture de la carte). */
+    function focusUser(lat, lng, zoom) {
+      const z = zoom == null ? 14 : zoom;
+      map.setView([lat, lng], z, { animate: true });
+      setTimeout(redrawRegionMask, 80);
+      setTimeout(redrawRegionMask, 250);
+    }
+
+    function setRoutes(routes, options) {
+      options = options || {};
+      lastRoutesPayload = routes || [];
+      routeLayers.forEach((l) => map.removeLayer(l));
+      routeLayers = [];
+      const drawnPts = [];
+      lastRoutesPayload.forEach((r) => {
+        const latlngs = parseRing(r.path);
+        if (latlngs.length < 2) return;
+        const parts = clipPathToZone(latlngs);
+        parts.forEach((seg) => {
+          if (seg.length < 2) return;
+          seg.forEach((p) => drawnPts.push(p));
+          routeLayers.push(
+            L.polyline(seg, { color: "#ffffff", weight: 9, opacity: 0.95 }).addTo(map)
+          );
+          routeLayers.push(
+            L.polyline(seg, { color: "#0B6E4F", weight: 5 })
+              .bindPopup(r.name || "")
+              .addTo(map)
+          );
+        });
+      });
+      // Quand une ligne est choisie : cadrer sur ce trajet
+      if (options.fit && drawnPts.length >= 2) {
+        const b = L.latLngBounds(drawnPts.map((p) => L.latLng(p[0], p[1])));
+        map.fitBounds(b.pad(0.18), { padding: [56, 56], maxZoom: 15, animate: true });
+        setTimeout(redrawRegionMask, 120);
+        setTimeout(redrawRegionMask, 350);
+      }
+    }
+
+    function setUser(lat, lng) {
+      const ll = [lat, lng];
+      if (!userMarker) {
+        userMarker = L.marker(ll).addTo(map).bindPopup("Vous êtes ici");
+      } else {
+        userMarker.setLatLng(ll);
+      }
+    }
+
+    function setTaxis(taxis) {
+      const seen = {};
+      (taxis || []).forEach((t) => {
+        // Ne montrer que les taxis dans la zone dispo
+        if (!isInsideZone(t.lat, t.lng)) return;
+        seen[t.id] = true;
+        const ll = [t.lat, t.lng];
+        const icon = L.divIcon({
+          className: "",
+          html: '<div class="taxi-icon"></div>',
+          iconSize: [26, 26],
+          iconAnchor: [13, 13]
+        });
+        if (!taxiMarkers[t.id]) {
+          taxiMarkers[t.id] = L.marker(ll, { icon })
+            .addTo(map)
+            .bindPopup((t.name || "Taxi") + "<br>" + (t.routeName || ""));
+        } else {
+          taxiMarkers[t.id].setLatLng(ll);
+        }
+      });
+      Object.keys(taxiMarkers).forEach((id) => {
+        if (!seen[id]) {
+          map.removeLayer(taxiMarkers[id]);
+          delete taxiMarkers[id];
+        }
+      });
+    }
+
+    window.TaxiMap = { setCity, setRegion, setRoutes, setUser, setTaxis, focusUser };
+    window.TAXI_MAP_VERSION = "zoom-user-select-line-v1";
+  </script>
+</body>
+</html>

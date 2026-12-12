@@ -9,6 +9,7 @@ import android.webkit.WebViewClient
 import com.taxigroupe.tn.AppConfig
 import com.taxigroupe.tn.data.model.City
 import com.taxigroupe.tn.data.model.Driver
+import com.taxigroupe.tn.data.model.LatLngPoint
 import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import org.json.JSONArray
@@ -37,10 +38,6 @@ class LeafletMapController(private val webView: WebView) {
                 pending = null
             }
 
-            /**
-             * Les AVD ont souvent un magasin de certificats incomplet → tuiles HTTPS en échec.
-             * En démo on continue pour afficher les rues ; en prod préférer un device réel.
-             */
             @SuppressLint("WebViewClientOnReceivedSslError")
             override fun onReceivedSslError(
                 view: WebView?,
@@ -50,47 +47,59 @@ class LeafletMapController(private val webView: WebView) {
                 if (AppConfig.DEMO_MODE) handler?.proceed() else handler?.cancel()
             }
         }
-        webView.loadUrl("file:///android_asset/map/city_map.html")
+        webView.clearCache(true)
+        webView.loadUrl("file:///android_asset/map/city_map_corridor.html?v=zoom-line1")
     }
 
     fun whenReady(block: () -> Unit) {
         if (ready) block() else pending = block
     }
 
+    fun focusUser(lat: Double, lng: Double, zoom: Int = 14) {
+        eval("TaxiMap.focusUser($lat, $lng, $zoom);")
+    }
+
     fun showCity(city: City) {
-        showBounds(city.id, city.name, city.minLat, city.maxLat, city.minLng, city.maxLng)
-    }
-
-    fun showRegion(region: Region) {
-        showBounds(
-            region.id,
-            region.name,
-            region.minLat,
-            region.maxLat,
-            region.minLng,
-            region.maxLng
-        )
-    }
-
-    private fun showBounds(
-        id: String,
-        name: String,
-        minLat: Double,
-        maxLat: Double,
-        minLng: Double,
-        maxLng: Double
-    ) {
         val json = JSONObject()
-            .put("id", id)
-            .put("name", name)
-            .put("minLat", minLat)
-            .put("maxLat", maxLat)
-            .put("minLng", minLng)
-            .put("maxLng", maxLng)
+            .put("id", city.id)
+            .put("name", city.name)
+            .put("minLat", city.minLat)
+            .put("maxLat", city.maxLat)
+            .put("minLng", city.minLng)
+            .put("maxLng", city.maxLng)
         eval("TaxiMap.setCity($json);")
     }
 
-    fun showRoutes(routes: List<TaxiRoute>) {
+    fun showRegion(region: Region) {
+        val rings = region.rings().ifEmpty {
+            listOf(
+                listOf(
+                    LatLngPoint(region.minLat, region.minLng),
+                    LatLngPoint(region.minLat, region.maxLng),
+                    LatLngPoint(region.maxLat, region.maxLng),
+                    LatLngPoint(region.maxLat, region.minLng)
+                )
+            )
+        }
+        val polygons = JSONArray()
+        rings.forEach { ring ->
+            val arr = JSONArray()
+            ring.forEach { p -> arr.put(JSONArray().put(p.lat).put(p.lng)) }
+            polygons.put(arr)
+        }
+        val json = JSONObject()
+            .put("id", region.id)
+            .put("name", region.name)
+            .put("minLat", region.minLat)
+            .put("maxLat", region.maxLat)
+            .put("minLng", region.minLng)
+            .put("maxLng", region.maxLng)
+            .put("polygons", polygons)
+            .put("polygon", polygons.optJSONArray(0) ?: JSONArray())
+        eval("TaxiMap.setRegion($json);")
+    }
+
+    fun showRoutes(routes: List<TaxiRoute>, fit: Boolean = false) {
         val arr = JSONArray()
         routes.forEach { route ->
             val path = JSONArray()
@@ -104,7 +113,7 @@ class LeafletMapController(private val webView: WebView) {
                     .put("path", path)
             )
         }
-        eval("TaxiMap.setRoutes($arr);")
+        eval("TaxiMap.setRoutes($arr, {fit: ${if (fit) "true" else "false"}});")
     }
 
     fun showUser(lat: Double, lng: Double) {

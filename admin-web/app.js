@@ -78,6 +78,146 @@ function saveCatalog() {
   }).catch(() => {});
 }
 
+function formatDate(value) {
+  if (!value) return "—";
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return String(value);
+  return d.toLocaleString("fr-TN", {
+    dateStyle: "short",
+    timeStyle: "medium"
+  });
+}
+
+function userStatusBadge(u) {
+  if (u.banned) return '<span class="badge badge-ban">Banni</span>';
+  if (u.demo) return '<span class="badge badge-demo">Demo</span>';
+  return `<span class="badge badge-ok">${u.role}</span>`;
+}
+
+function closeUserModal() {
+  const modal = document.getElementById("userModal");
+  if (modal) modal.hidden = true;
+}
+
+async function setUserBanned(userId, banned) {
+  let reason = "";
+  if (banned) {
+    const input = prompt("Motif du ban (optionnel) :", "Compte banni par l’administrateur");
+    if (input === null) return;
+    reason = input.trim();
+  } else if (!confirm("Débannir cet utilisateur ?")) {
+    return;
+  }
+  const res = await fetch(`${API_BASE}/admin/users/${userId}/ban`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Key": adminKey()
+    },
+    body: JSON.stringify({ banned, reason: reason || undefined })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    alert(data.error || "Action impossible");
+    return;
+  }
+  await openUserProfile(userId);
+  loadUsers();
+}
+
+async function openUserProfile(userId) {
+  const modal = document.getElementById("userModal");
+  const body = document.getElementById("userModalBody");
+  const actions = document.getElementById("userModalActions");
+  const title = document.getElementById("userModalTitle");
+  const sub = document.getElementById("userModalSub");
+  if (!modal || !body || !actions) return;
+
+  modal.hidden = false;
+  body.innerHTML = `<div class="empty">Chargement du profil…</div>`;
+  actions.innerHTML = "";
+  title.textContent = "Profil";
+  sub.textContent = "";
+
+  try {
+    const res = await fetch(`${API_BASE}/admin/users/${userId}`, {
+      headers: { "X-Admin-Key": adminKey() }
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Profil indisponible");
+    const u = data.user;
+    const locations = data.locations || [];
+    title.textContent = `@${u.username}`;
+    sub.textContent = `${u.name} · ${u.role}${u.banned ? " · banni" : ""}`;
+
+    const lastPos =
+      u.lastLat != null && u.lastLng != null
+        ? `${Number(u.lastLat).toFixed(5)}, ${Number(u.lastLng).toFixed(5)}`
+        : "—";
+
+    body.innerHTML = `
+      <div class="profile-grid">
+        <div class="kv"><span>Nom</span><strong>${u.name || "—"}</strong></div>
+        <div class="kv"><span>Username</span><strong>@${u.username || "—"}</strong></div>
+        <div class="kv"><span>Téléphone</span><strong>${u.phone || "—"}</strong></div>
+        <div class="kv"><span>Rôle</span><strong>${u.role || "—"}</strong></div>
+        <div class="kv"><span>Statut</span><strong>${u.banned ? "Banni" : "Actif"}</strong></div>
+        <div class="kv"><span>Créé le</span><strong>${formatDate(u.createdAt)}</strong></div>
+        <div class="kv"><span>Dernière activité</span><strong>${formatDate(u.lastSeenAt)}</strong></div>
+        <div class="kv"><span>Dernière position</span><strong>${lastPos}</strong></div>
+        <div class="kv"><span>Points GPS</span><strong>${u.locationCount ?? locations.length}</strong></div>
+        <div class="kv"><span>Motif ban</span><strong>${u.banReason || "—"}</strong></div>
+      </div>
+      <div>
+        <div class="block-head" style="margin-bottom:8px">
+          <h2 style="font-size:1rem;margin:0">Historique de localisation</h2>
+          <span class="meta">${locations.length} point(s)</span>
+        </div>
+        <div class="history-box">
+          ${
+            locations.length
+              ? locations
+                  .map(
+                    (l) => `<div class="history-row">
+                      <div>
+                        <strong>${Number(l.lat).toFixed(5)}, ${Number(l.lng).toFixed(5)}</strong>
+                        <div class="meta">
+                          <a href="https://www.openstreetmap.org/?mlat=${l.lat}&mlon=${l.lng}#map=16/${l.lat}/${l.lng}" target="_blank" rel="noopener">Voir sur carte</a>
+                        </div>
+                      </div>
+                      <div class="meta">${formatDate(l.at)}</div>
+                    </div>`
+                  )
+                  .join("")
+              : `<div class="empty">Aucun historique GPS pour ce compte</div>`
+          }
+        </div>
+      </div>`;
+
+    const banBtn = u.banned
+      ? `<button type="button" id="btnUnbanUser">Débannir</button>`
+      : `<button type="button" class="danger" id="btnBanUser">Bannir</button>`;
+    actions.innerHTML = `
+      ${u.demo ? "" : banBtn}
+      <button type="button" class="danger" id="btnDeleteUserProfile">Supprimer</button>
+      <button type="button" class="ghost" data-close-modal>Fermer</button>
+    `;
+    document.getElementById("btnBanUser")?.addEventListener("click", () => setUserBanned(u.id, true));
+    document.getElementById("btnUnbanUser")?.addEventListener("click", () => setUserBanned(u.id, false));
+    document.getElementById("btnDeleteUserProfile")?.addEventListener("click", async () => {
+      if (!confirm("Supprimer définitivement cet utilisateur ?")) return;
+      await fetch(`${API_BASE}/admin/users/${u.id}`, {
+        method: "DELETE",
+        headers: { "X-Admin-Key": adminKey() }
+      });
+      closeUserModal();
+      loadUsers();
+    });
+  } catch (err) {
+    body.innerHTML = `<div class="empty">${err.message || "Erreur profil"}</div>`;
+  }
+}
+
 async function loadUsers() {
   const el = document.getElementById("usersList");
   if (!el) return;
@@ -98,15 +238,33 @@ async function loadUsers() {
                 <strong>@${u.username}</strong>
                 <div class="meta">${u.name}</div>
               </div>
-              ${u.demo ? '<span class="badge badge-demo">Demo</span>' : `<span class="badge badge-ok">${u.role}</span>`}
+              ${userStatusBadge(u)}
             </div>
-            <div class="meta" style="margin-top:8px">Tél · ${u.phone}</div>
+            <div class="meta" style="margin-top:8px">Tél · ${u.phone} · ${u.locationCount || 0} GPS</div>
             <div class="actions">
+              <button type="button" data-view-user="${u.id}">Profil</button>
+              ${
+                u.demo
+                  ? ""
+                  : u.banned
+                    ? `<button type="button" data-unban-user="${u.id}">Débannir</button>`
+                    : `<button type="button" class="danger" data-ban-user="${u.id}">Bannir</button>`
+              }
               <button type="button" data-del-user="${u.id}" class="danger">Supprimer</button>
             </div>
           </div>`
         )
         .join("") || `<div class="empty">Aucun utilisateur pour l’instant</div>`;
+
+    el.querySelectorAll("[data-view-user]").forEach((btn) => {
+      btn.addEventListener("click", () => openUserProfile(btn.dataset.viewUser));
+    });
+    el.querySelectorAll("[data-ban-user]").forEach((btn) => {
+      btn.addEventListener("click", () => setUserBanned(btn.dataset.banUser, true));
+    });
+    el.querySelectorAll("[data-unban-user]").forEach((btn) => {
+      btn.addEventListener("click", () => setUserBanned(btn.dataset.unbanUser, false));
+    });
     el.querySelectorAll("[data-del-user]").forEach((btn) => {
       btn.addEventListener("click", async () => {
         if (!confirm("Supprimer cet utilisateur ?")) return;
@@ -963,6 +1121,12 @@ map.on("dblclick", (e) => {
 document.getElementById("btnRefreshUsers")?.addEventListener("click", loadUsers);
 document.getElementById("btnRefreshOtps")?.addEventListener("click", loadOtps);
 document.getElementById("btnLogout")?.addEventListener("click", () => TaxiAuth.logout());
+document.getElementById("userModal")?.addEventListener("click", (e) => {
+  if (e.target.closest("[data-close-modal]")) closeUserModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeUserModal();
+});
 
 (function syncSessionUi() {
   const s = TaxiAuth.readSession?.();

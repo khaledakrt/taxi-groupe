@@ -38,9 +38,7 @@ class ProfileActivity : AppCompatActivity() {
             append("Nom : ${s.name}\n")
             append("Username : @${s.username}\n")
             append("Tél : ${s.phone}\n")
-            append("Rôle : ${s.role}\n")
-            if (s.demo) append("Mode : test (GPS simulé Tunis)")
-            else append("Mode : réel (GPS téléphone)")
+            append("Rôle : ${s.role}")
         }
 
         binding.btnLogout.setOnClickListener {

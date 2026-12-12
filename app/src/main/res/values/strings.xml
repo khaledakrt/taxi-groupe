@@ -2,7 +2,6 @@
 <resources>
     <string name="app_name">Taxi Groupe TN</string>
     <string name="login_subtitle">Taxis collectifs en temps réel selon ta région</string>
-    <string name="demo_banner">Compte test khaled — GPS simulé Tunis</string>
     <string name="hint_name">Nom</string>
     <string name="hint_username">Username</string>
     <string name="hint_phone">Téléphone</string>
@@ -12,7 +11,6 @@
     <string name="mode_register">Créer un compte</string>
     <string name="action_login">Connexion</string>
     <string name="choose_role">Je m’inscris comme</string>
-    <string name="demo_hint_login">Compte test : username khaled · mot de passe 20000000</string>
     <string name="hint_otp">Code reçu par SMS</string>
     <string name="otp_hint">Entre le code à 6 chiffres envoyé sur ton numéro</string>
     <string name="otp_sent">Code envoyé</string>

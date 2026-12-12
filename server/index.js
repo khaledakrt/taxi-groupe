@@ -50,9 +50,21 @@ function publicUser(u) {
     phone: u.phone,
     role: u.role,
     demo: !!u.demo,
+    banned: !!u.banned,
+    bannedAt: u.bannedAt || null,
+    banReason: u.banReason || null,
     createdAt: u.createdAt,
-    lastSeenAt: u.lastSeenAt || null
+    lastSeenAt: u.lastSeenAt || null,
+    lastLat: Number.isFinite(u.lastLat) ? u.lastLat : null,
+    lastLng: Number.isFinite(u.lastLng) ? u.lastLng : null
   };
+}
+
+function revokeUserTokens(userId) {
+  writeJson(
+    "tokens.json",
+    readJson("tokens.json").filter((t) => t.userId !== userId)
+  );
 }
 
 function hashPassword(password) {
@@ -139,6 +151,9 @@ function authUser(req, res, next) {
   const users = readJson("users.json");
   const user = users.find((u) => u.id === row.userId);
   if (!user) return res.status(401).json({ error: "user introuvable" });
+  if (user.banned) {
+    return res.status(403).json({ error: "Compte banni", banned: true });
+  }
   req.user = user;
   req.token = token;
   next();
@@ -220,6 +235,12 @@ app.post("/api/auth/login", (req, res) => {
     const user = users.find((u) => u.username === username);
     if (!user || !verifyPassword(password, user.passwordHash)) {
       return res.status(401).json({ error: "Identifiants incorrects" });
+    }
+    if (user.banned) {
+      return res.status(403).json({
+        error: user.banReason || "Compte banni par l’administrateur",
+        banned: true
+      });
     }
     user.lastSeenAt = new Date().toISOString();
     writeJson("users.json", users);
@@ -424,8 +445,49 @@ app.get("/api/me/locations", authUser, (req, res) => {
 });
 
 app.get("/api/admin/users", authAdmin, (_req, res) => {
-  const users = readJson("users.json").map(publicUser);
+  const locations = readJson("locations.json");
+  const users = readJson("users.json").map((u) => ({
+    ...publicUser(u),
+    locationCount: locations.filter((l) => l.userId === u.id).length
+  }));
   res.json({ users });
+});
+
+app.get("/api/admin/users/:id", authAdmin, (req, res) => {
+  const user = readJson("users.json").find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: "Utilisateur introuvable" });
+  const locations = readJson("locations.json")
+    .filter((l) => l.userId === user.id)
+    .slice(-500)
+    .reverse();
+  res.json({
+    user: {
+      ...publicUser(user),
+      locationCount: locations.length
+    },
+    locations
+  });
+});
+
+app.post("/api/admin/users/:id/ban", authAdmin, (req, res) => {
+  const users = readJson("users.json");
+  const user = users.find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: "Utilisateur introuvable" });
+  if (user.demo) {
+    return res.status(400).json({ error: "Impossible de bannir le compte système" });
+  }
+  const banned = req.body?.banned !== false && req.body?.banned !== "false";
+  user.banned = banned;
+  if (banned) {
+    user.bannedAt = new Date().toISOString();
+    user.banReason = String(req.body?.reason || "Compte banni par l’administrateur").trim();
+    revokeUserTokens(user.id);
+  } else {
+    user.bannedAt = null;
+    user.banReason = null;
+  }
+  writeJson("users.json", users);
+  res.json({ ok: true, user: publicUser(user) });
 });
 
 app.get("/api/admin/otps", authAdmin, (_req, res) => {
@@ -445,7 +507,7 @@ app.get("/api/admin/otps", authAdmin, (_req, res) => {
 app.get("/api/admin/users/:id/locations", authAdmin, (req, res) => {
   const locations = readJson("locations.json")
     .filter((l) => l.userId === req.params.id)
-    .slice(-300)
+    .slice(-500)
     .reverse();
   res.json({ locations });
 });
@@ -453,10 +515,7 @@ app.get("/api/admin/users/:id/locations", authAdmin, (req, res) => {
 app.delete("/api/admin/users/:id", authAdmin, (req, res) => {
   const users = readJson("users.json").filter((u) => u.id !== req.params.id);
   writeJson("users.json", users);
-  writeJson(
-    "tokens.json",
-    readJson("tokens.json").filter((t) => t.userId !== req.params.id)
-  );
+  revokeUserTokens(req.params.id);
   writeJson(
     "locations.json",
     readJson("locations.json").filter((l) => l.userId !== req.params.id)

@@ -43,9 +43,21 @@ function publicUser(u) {
     phone: u.phone,
     role: u.role,
     demo: !!u.demo,
+    banned: !!u.banned,
+    bannedAt: u.bannedAt || null,
+    banReason: u.banReason || null,
     createdAt: u.createdAt,
-    lastSeenAt: u.lastSeenAt || null
+    lastSeenAt: u.lastSeenAt || null,
+    lastLat: Number.isFinite(u.lastLat) ? u.lastLat : null,
+    lastLng: Number.isFinite(u.lastLng) ? u.lastLng : null
   };
+}
+
+function revokeUserTokens(userId) {
+  writeJson(
+    "tokens.json",
+    readJson("tokens.json").filter((t) => t.userId !== userId)
+  );
 }
 
 function hashPassword(password) {
@@ -130,7 +142,9 @@ function authUser(req) {
   if (!token) return null;
   const row = readJson("tokens.json").find((t) => t.token === token);
   if (!row) return null;
-  return readJson("users.json").find((u) => u.id === row.userId) || null;
+  const user = readJson("users.json").find((u) => u.id === row.userId) || null;
+  if (user?.banned) return null;
+  return user;
 }
 
 function isAdmin(req) {
@@ -209,6 +223,12 @@ const server = http.createServer(async (req, res) => {
       const user = list.find((u) => u.username === username);
       if (!user || !verifyPassword(password, user.passwordHash)) {
         return send(res, 401, { error: "Identifiants incorrects" });
+      }
+      if (user.banned) {
+        return send(res, 403, {
+          error: user.banReason || "Compte banni par l’administrateur",
+          banned: true
+        });
       }
       user.lastSeenAt = new Date().toISOString();
       writeJson("users.json", list);
@@ -353,7 +373,74 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && p === "/api/admin/users") {
       if (!isAdmin(req)) return send(res, 401, { error: "admin key invalide" });
-      return send(res, 200, { users: readJson("users.json").map(publicUser) });
+      const locations = readJson("locations.json");
+      const users = readJson("users.json").map((u) => ({
+        ...publicUser(u),
+        locationCount: locations.filter((l) => l.userId === u.id).length
+      }));
+      return send(res, 200, { users });
+    }
+
+    const userDetail = p.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (req.method === "GET" && userDetail) {
+      if (!isAdmin(req)) return send(res, 401, { error: "admin key invalide" });
+      const user = readJson("users.json").find((u) => u.id === userDetail[1]);
+      if (!user) return send(res, 404, { error: "Utilisateur introuvable" });
+      const locations = readJson("locations.json")
+        .filter((l) => l.userId === user.id)
+        .slice(-500)
+        .reverse();
+      return send(res, 200, {
+        user: { ...publicUser(user), locationCount: locations.length },
+        locations
+      });
+    }
+
+    const userBan = p.match(/^\/api\/admin\/users\/([^/]+)\/ban$/);
+    if (req.method === "POST" && userBan) {
+      if (!isAdmin(req)) return send(res, 401, { error: "admin key invalide" });
+      const body = await readBody(req);
+      const users = readJson("users.json");
+      const user = users.find((u) => u.id === userBan[1]);
+      if (!user) return send(res, 404, { error: "Utilisateur introuvable" });
+      if (user.demo) return send(res, 400, { error: "Impossible de bannir le compte système" });
+      const banned = body.banned !== false && body.banned !== "false";
+      user.banned = banned;
+      if (banned) {
+        user.bannedAt = new Date().toISOString();
+        user.banReason = String(body.reason || "Compte banni par l’administrateur").trim();
+        revokeUserTokens(user.id);
+      } else {
+        user.bannedAt = null;
+        user.banReason = null;
+      }
+      writeJson("users.json", users);
+      return send(res, 200, { ok: true, user: publicUser(user) });
+    }
+
+    const userLoc = p.match(/^\/api\/admin\/users\/([^/]+)\/locations$/);
+    if (req.method === "GET" && userLoc) {
+      if (!isAdmin(req)) return send(res, 401, { error: "admin key invalide" });
+      const locations = readJson("locations.json")
+        .filter((l) => l.userId === userLoc[1])
+        .slice(-500)
+        .reverse();
+      return send(res, 200, { locations });
+    }
+
+    const userDel = p.match(/^\/api\/admin\/users\/([^/]+)$/);
+    if (req.method === "DELETE" && userDel) {
+      if (!isAdmin(req)) return send(res, 401, { error: "admin key invalide" });
+      writeJson(
+        "users.json",
+        readJson("users.json").filter((u) => u.id !== userDel[1])
+      );
+      revokeUserTokens(userDel[1]);
+      writeJson(
+        "locations.json",
+        readJson("locations.json").filter((l) => l.userId !== userDel[1])
+      );
+      return send(res, 200, { ok: true });
     }
 
     if (req.method === "GET" && p === "/api/admin/otps") {

@@ -330,6 +330,91 @@ button.ghost, .file-btn {
 .badge-ok { background: var(--ok-soft); color: var(--ok); }
 .badge-off { background: #eee; color: #666; }
 .badge-demo { background: #fff0e2; color: #9a5b1f; }
+.badge-ban { background: var(--danger-soft); color: var(--danger); }
+
+.modal[hidden] { display: none !important; }
+.modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+}
+.modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(8, 40, 28, 0.45);
+}
+.modal-card {
+  position: relative;
+  width: min(640px, 100%);
+  max-height: min(88vh, 820px);
+  overflow: auto;
+  background: #fff;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  box-shadow: 0 24px 60px rgba(8, 76, 55, 0.22);
+  padding: 18px;
+}
+.modal-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+.modal-head h2 { margin: 0; font-size: 1.2rem; color: var(--brand-dark); }
+.modal-body { display: grid; gap: 14px; }
+.profile-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 12px;
+}
+.profile-grid .kv {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: #f7faf8;
+  border: 1px solid var(--line);
+}
+.profile-grid .kv span {
+  display: block;
+  font-size: 0.72rem;
+  color: var(--muted);
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+.profile-grid .kv strong {
+  font-size: 0.92rem;
+  color: var(--ink);
+  word-break: break-word;
+}
+.history-box {
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: #fafcfa;
+}
+.history-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 0.84rem;
+}
+.history-row:last-child { border-bottom: 0; }
+.history-row .meta { font-size: 0.75rem; }
+.modal-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.modal-actions button { min-height: 40px; }
 
 .stats {
   display: grid;

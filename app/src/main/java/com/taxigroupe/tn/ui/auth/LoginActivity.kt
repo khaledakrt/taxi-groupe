@@ -81,7 +81,6 @@ class LoginActivity : AppCompatActivity() {
                     }
                 }
                 session.save(result.session)
-                if (result.session.demo) binding.demoBanner.visibility = View.VISIBLE
                 openHome(result.session.role == "driver")
             } catch (e: Exception) {
                 toast(e.message ?: "Connexion échouée")
@@ -134,7 +133,6 @@ class LoginActivity : AppCompatActivity() {
                     api.register(name, username, phone, password, role.name.lowercase())
                 }
                 session.save(result.session)
-                if (result.session.demo) binding.demoBanner.visibility = View.VISIBLE
                 openHome(role == UserRole.DRIVER)
             } catch (e: Exception) {
                 toast(e.message ?: "Inscription échouée")

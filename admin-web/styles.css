@@ -657,7 +657,24 @@ button.btn-primary:disabled {
   width: 100%;
   flex: 1;
   min-height: calc(100vh - 150px);
+  cursor: crosshair;
+  touch-action: manipulation;
+  z-index: 1;
 }
+#map.map-clicked {
+  outline: 3px solid #F4A261;
+  outline-offset: -3px;
+}
+.point-tip {
+  background: #0B6E4F !important;
+  color: #fff !important;
+  border: none !important;
+  border-radius: 999px !important;
+  font-weight: 700 !important;
+  padding: 2px 6px !important;
+  box-shadow: 0 2px 6px rgba(0,0,0,.2);
+}
+.point-tip::before { display: none !important; }
 
 /* Labels villes / régions sur la carte */
 .map-name-label {

@@ -24,11 +24,56 @@ let placeMarker = null; // marqueur centre ville / zone
 let routeKind = "street";
 let routeSaving = false;
 
-const map = L.map("map").setView([36.8065, 10.1815], 12);
+if (typeof L === "undefined") {
+  document.body.insertAdjacentHTML(
+    "afterbegin",
+    `<div style="padding:16px;background:#fdecea;color:#a61b12;font-weight:700">Erreur: Leaflet non chargé. Recharge la page.</div>`
+  );
+  throw new Error("Leaflet missing");
+}
+
+const map = L.map("map", {
+  doubleClickZoom: false,
+  tap: true
+}).setView([36.8065, 10.1815], 12);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: "&copy; OpenStreetMap"
 }).addTo(map);
+
+function activeMapView() {
+  return document.querySelector(".view-panel.active")?.dataset?.view || "";
+}
+
+function refreshMapSize() {
+  // Carte créée pendant display:none → taille 0 : forcer le recalcul
+  map.invalidateSize(true);
+  setTimeout(() => map.invalidateSize(true), 50);
+  setTimeout(() => map.invalidateSize(true), 250);
+}
+
+// Enregistré immédiatement (avant tout autre code qui pourrait planter)
+function onMapClick(e) {
+  const activeView = activeMapView();
+  if (activeView === "cities") {
+    setCityCenter(e.latlng.lat, e.latlng.lng, "Centre de ville choisi");
+    showRouteToast("Centre de ville placé");
+    return;
+  }
+  if (activeView === "regions") {
+    setRegionCenter(e.latlng.lat, e.latlng.lng, "Centre de zone choisi");
+    showRouteToast("Centre de zone placé");
+    return;
+  }
+  if (activeView === "routes" || drawing) {
+    drawing = true;
+    streetPickMode = null;
+    addRoutePoint(e.latlng);
+    return;
+  }
+  showRouteToast("Ouvre le menu « Lignes » pour tracer une route");
+}
+map.on("click", onMapClick);
 
 const citiesList = document.getElementById("citiesList");
 const regionsList = document.getElementById("regionsList");
@@ -235,27 +280,34 @@ function armRouteDrawing() {
 }
 
 function addRoutePoint(latlng) {
+  syncRouteKindFromUi();
   draftPath.push([latlng.lat, latlng.lng]);
   if (routePath) {
     routePath.value = draftPath
       .map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`)
       .join(" ; ");
   }
+  const n = draftPath.length;
   draftMarkers.push(
     L.circleMarker(latlng, {
-      radius: 7,
-      color: routeKind === "highway" ? "#3b5bdb" : "#0B6E4F",
-      fillColor: "#F4A261",
+      radius: 9,
+      color: "#fff",
+      fillColor: routeKind === "highway" ? "#3b5bdb" : "#E76F51",
       fillOpacity: 1,
-      weight: 2
-    }).addTo(map)
+      weight: 3,
+      interactive: false
+    })
+      .bindTooltip(`${n}`, { permanent: true, direction: "top", offset: [0, -8], className: "point-tip" })
+      .addTo(map)
   );
   if (draftLine) map.removeLayer(draftLine);
   draftLine = L.polyline(draftPath, {
     color: routeKind === "highway" ? "#3b5bdb" : "#0B6E4F",
-    weight: routeKind === "highway" ? 6 : 5
+    weight: routeKind === "highway" ? 7 : 6,
+    interactive: false
   }).addTo(map);
   updateRouteWizard();
+  showRouteToast(`Point ${n} placé`);
 }
 
 function disarmMapTools() {
@@ -663,7 +715,8 @@ function showView(viewId) {
   if (mapLabel) mapLabel.textContent = meta.mapLabel || "Carte";
   if (mapHint) mapHint.textContent = meta.mapHint || "";
   if (meta.map) {
-    setTimeout(() => map.invalidateSize(), 120);
+    refreshMapSize();
+    document.getElementById("mapWrap")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   }
   if (viewId === "users") loadUsers();
   if (viewId === "otp") loadOtps();
@@ -676,7 +729,10 @@ function showView(viewId) {
     disarmMapTools();
     updateRegionStatus();
   }
-  if (viewId === "routes") armRouteDrawing();
+  if (viewId === "routes") {
+    armRouteDrawing();
+    refreshMapSize();
+  }
 }
 
 function updateOverviewStats() {
@@ -797,7 +853,8 @@ function drawRoutesOnMap() {
     const isHighway = r.kind === "highway";
     const line = L.polyline(latlngs, {
       color: isHighway ? "#3b5bdb" : "#0B6E4F",
-      weight: isHighway ? 6 : 5
+      weight: isHighway ? 6 : 5,
+      interactive: false
     }).bindPopup(`${isHighway ? "Autoroute" : "Rue"} : ${r.name}`);
     line.addTo(map);
     routeLayers.push(line);
@@ -812,9 +869,9 @@ function drawRoutesOnMap() {
       color: "#0B6E4F",
       weight: 1,
       dashArray: "4 4",
-      fillOpacity: 0.03
-    }).bindPopup(`Ville : ${c.name}`);
-    rect.addTo(map);
+      fillOpacity: 0.03,
+      interactive: false
+    }).addTo(map);
     routeLayers.push(rect);
 
     const [lat, lng] = centerOfBounds(c.minLat, c.maxLat, c.minLng, c.maxLng);
@@ -840,9 +897,9 @@ function drawRoutesOnMap() {
       color: "#E76F51",
       weight: 2,
       dashArray: "2 4",
-      fillOpacity: 0.08
-    }).bindPopup(`Zone / région : ${r.name}`);
-    poly.addTo(map);
+      fillOpacity: 0.08,
+      interactive: false
+    }).addTo(map);
     routeLayers.push(poly);
 
     const [lat, lng] = centerOfBounds(r.minLat, r.maxLat, r.minLng, r.maxLng);
@@ -1418,7 +1475,7 @@ document.getElementById("mainNav")?.addEventListener("click", (e) => {
   showView(btn.dataset.view);
 });
 
-citiesList.addEventListener("click", (e) => {
+citiesList?.addEventListener("click", (e) => {
   const focus = e.target.getAttribute("data-focus");
   const del = e.target.getAttribute("data-del-city");
   if (focus) {
@@ -1441,7 +1498,7 @@ citiesList.addEventListener("click", (e) => {
   }
 });
 
-regionsList.addEventListener("click", (e) => {
+regionsList?.addEventListener("click", (e) => {
   const focus = e.target.getAttribute("data-focus-region");
   const del = e.target.getAttribute("data-del-region");
   if (focus) {
@@ -1465,7 +1522,7 @@ regionsList.addEventListener("click", (e) => {
   }
 });
 
-routesList.addEventListener("click", (e) => {
+routesList?.addEventListener("click", (e) => {
   const focus = e.target.getAttribute("data-focus-route");
   const del = e.target.getAttribute("data-del-route");
   if (focus) {
@@ -1480,37 +1537,27 @@ routesList.addEventListener("click", (e) => {
   }
 });
 
-routeCity.addEventListener("change", () => {
+routeCity?.addEventListener("change", () => {
   fillRegionSelect();
   render();
   updateRouteWizard();
 });
 
-map.on("click", (e) => {
-  const activeView = document.querySelector(".view-panel.active")?.dataset?.view;
-
-  if (activeView === "cities") {
-    setCityCenter(e.latlng.lat, e.latlng.lng, "Centre de ville choisi");
-    return;
-  }
-  if (activeView === "regions") {
-    setRegionCenter(e.latlng.lat, e.latlng.lng, "Centre de zone choisi");
-    return;
-  }
-
-  if (activeView === "routes") {
-    // Toujours tracer immédiatement — pas d’attente réseau
-    drawing = true;
-    streetPickMode = null;
-    addRoutePoint(e.latlng);
-  }
+// Sécurise les boutons critiques (évite un plantage JS global)
+["btnAddCity", "btnAddRegion", "btnClearPath", "btnAddRoute", "btnExport"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (!el) console.warn("Missing element", id);
 });
 
-map.on("dblclick", (e) => {
-  if (!drawing) return;
-  L.DomEvent.stopPropagation(e);
-  drawing = false;
-});
+document.getElementById("map")?.addEventListener(
+  "click",
+  () => {
+    const el = document.getElementById("map");
+    el?.classList.add("map-clicked");
+    setTimeout(() => el?.classList.remove("map-clicked"), 180);
+  },
+  { passive: true }
+);
 
 document.getElementById("btnRefreshUsers")?.addEventListener("click", loadUsers);
 document.getElementById("btnRefreshOtps")?.addEventListener("click", loadOtps);

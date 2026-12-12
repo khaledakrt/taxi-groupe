@@ -22,7 +22,7 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
-        buildConfigField("boolean", "DEMO_MODE", "true")
+        buildConfigField("boolean", "DEMO_MODE", "false")
     }
 
     buildFeatures {

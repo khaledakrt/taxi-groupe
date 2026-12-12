@@ -9,6 +9,7 @@ import android.view.View
 import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.lifecycleScope
@@ -17,17 +18,20 @@ import com.taxigroupe.tn.AppConfig
 import com.taxigroupe.tn.R
 import com.taxigroupe.tn.data.CityRouteStore
 import com.taxigroupe.tn.data.DriverRepository
+import com.taxigroupe.tn.data.SessionStore
 import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import com.taxigroupe.tn.databinding.ActivityDriverMapBinding
 import com.taxigroupe.tn.location.DriverLocationService
 import com.taxigroupe.tn.map.LeafletMapController
+import com.taxigroupe.tn.ui.auth.LoginActivity
 import kotlinx.coroutines.launch
 
 class DriverMapActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityDriverMapBinding
     private lateinit var store: CityRouteStore
+    private lateinit var session: SessionStore
     private lateinit var leaflet: LeafletMapController
     private val repository = DriverRepository()
     private var online = false
@@ -51,7 +55,7 @@ class DriverMapActivity : AppCompatActivity() {
         } else {
             Toast.makeText(this, R.string.permission_denied, Toast.LENGTH_LONG).show()
             setOnlineUi(false)
-            if (AppConfig.DEMO_MODE) loadDemoRegionRoutes()
+            if (session.isDemo) loadDemoRegionRoutes()
         }
     }
 
@@ -60,13 +64,32 @@ class DriverMapActivity : AppCompatActivity() {
         binding = ActivityDriverMapBinding.inflate(layoutInflater)
         setContentView(binding.root)
         store = CityRouteStore.get(this)
+        session = SessionStore.get(this)
+        session.syncRuntimeFlags()
         leaflet = LeafletMapController(binding.map)
         leaflet.setup()
 
+        binding.toolbar.setNavigationOnClickListener { goBackToLogin() }
         binding.switchOnline.setOnCheckedChangeListener { _, isChecked ->
             if (isChecked) goOnline() else goOffline()
         }
         ensurePermissions()
+    }
+
+    private fun goBackToLogin() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.back_confirm_exit)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                if (online) goOffline()
+                session.clear()
+                startActivity(
+                    Intent(this, LoginActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                )
+                finish()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 
     private fun loadDemoRegionRoutes() {
@@ -84,7 +107,7 @@ class DriverMapActivity : AppCompatActivity() {
     }
 
     private fun resolveRegionRoutes() {
-        if (AppConfig.DEMO_MODE) {
+        if (session.isDemo) {
             loadDemoRegionRoutes()
             return
         }

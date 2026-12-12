@@ -14,16 +14,20 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
-import com.taxigroupe.tn.AppConfig
+import android.content.Intent
+import androidx.appcompat.app.AlertDialog
 import com.taxigroupe.tn.R
+import com.taxigroupe.tn.data.AuthApi
 import com.taxigroupe.tn.data.CityRouteStore
 import com.taxigroupe.tn.data.DemoFleetSimulator
 import com.taxigroupe.tn.data.DriverRepository
 import com.taxigroupe.tn.data.RouteCatalog
+import com.taxigroupe.tn.data.SessionStore
 import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import com.taxigroupe.tn.databinding.ActivityUserMapBinding
 import com.taxigroupe.tn.map.LeafletMapController
+import com.taxigroupe.tn.ui.auth.LoginActivity
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -33,8 +37,10 @@ class UserMapActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivityUserMapBinding
     private lateinit var store: CityRouteStore
+    private lateinit var session: SessionStore
     private lateinit var leaflet: LeafletMapController
     private val repository = DriverRepository()
+    private val authApi = AuthApi()
     private var listenJob: Job? = null
     private var currentRegion: Region? = null
     private var nearbyRoutes: List<TaxiRoute> = emptyList()
@@ -47,7 +53,7 @@ class UserMapActivity : AppCompatActivity() {
     ) { result ->
         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted || AppConfig.DEMO_MODE) resolveRegionAndListen()
+        if (granted || session.isDemo) resolveRegionAndListen()
         else Toast.makeText(this, R.string.permission_denied, Toast.LENGTH_LONG).show()
     }
 
@@ -56,10 +62,16 @@ class UserMapActivity : AppCompatActivity() {
         binding = ActivityUserMapBinding.inflate(layoutInflater)
         setContentView(binding.root)
         store = CityRouteStore.get(this)
+        session = SessionStore.get(this)
+        session.syncRuntimeFlags()
         leaflet = LeafletMapController(binding.map)
         leaflet.setup()
 
+        binding.toolbar.setNavigationOnClickListener { goBackToLogin() }
         binding.btnRefresh.setOnClickListener { resolveRegionAndListen() }
+        binding.btnProfile.setOnClickListener {
+            startActivity(Intent(this, ProfileActivity::class.java))
+        }
         binding.routeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedRouteId = if (position == 0) null else nearbyRoutes.getOrNull(position - 1)?.id
@@ -80,7 +92,7 @@ class UserMapActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         currentRegion?.let { region ->
-            if (AppConfig.DEMO_MODE) {
+            if (session.isDemo) {
                 DemoFleetSimulator.start(
                     lifecycleScope,
                     store.getRoutesForRegion(region),
@@ -91,7 +103,7 @@ class UserMapActivity : AppCompatActivity() {
     }
 
     override fun onPause() {
-        if (AppConfig.DEMO_MODE) DemoFleetSimulator.stop()
+        if (session.isDemo) DemoFleetSimulator.stop()
         super.onPause()
     }
 
@@ -114,13 +126,14 @@ class UserMapActivity : AppCompatActivity() {
     }
 
     private fun resolveRegionAndListen() {
-        if (AppConfig.DEMO_MODE) {
+        // Compte test khaled uniquement → position fictive Tunis
+        if (session.isDemo) {
             userLat = 36.8065
             userLng = 10.1815
             val demoRegion = store.resolveRegion(userLat, userLng)
             if (demoRegion == null) {
                 binding.cityText.text = getString(R.string.unknown_region)
-                binding.routeHint.text = "Aucune région ouverte (admin web)"
+                binding.routeHint.text = getString(R.string.region_not_supported)
                 return
             }
             applyRegion(demoRegion)
@@ -150,6 +163,7 @@ class UserMapActivity : AppCompatActivity() {
                 }
                 userLat = location.latitude
                 userLng = location.longitude
+                postLocationHistory(userLat, userLng)
                 val region = store.resolveRegion(userLat, userLng)
                 if (region == null) {
                     binding.cityText.text = getString(R.string.unknown_region)
@@ -157,12 +171,23 @@ class UserMapActivity : AppCompatActivity() {
                     binding.routeHint.text = getString(R.string.region_not_supported)
                     nearbyRoutes = emptyList()
                     setupRouteSpinner()
+                    leaflet.whenReady {
+                        leaflet.showUser(userLat, userLng)
+                        leaflet.focusUser(userLat, userLng, 14)
+                    }
                     return@launch
                 }
                 applyRegion(region)
             } catch (e: Exception) {
                 Toast.makeText(this@UserMapActivity, e.message ?: "Erreur", Toast.LENGTH_LONG).show()
             }
+        }
+    }
+
+    private fun postLocationHistory(lat: Double, lng: Double) {
+        val token = session.token ?: return
+        lifecycleScope.launch {
+            runCatching { authApi.postLocation(token, lat, lng) }
         }
     }
 
@@ -185,7 +210,7 @@ class UserMapActivity : AppCompatActivity() {
             pushRoutesToMap(fitSelected = false)
         }
         startListening(region, selectedRouteId)
-        if (AppConfig.DEMO_MODE) {
+        if (session.isDemo) {
             DemoFleetSimulator.start(
                 lifecycleScope,
                 store.getRoutesForRegion(region),
@@ -230,5 +255,20 @@ class UserMapActivity : AppCompatActivity() {
                 leaflet.showTaxis(drivers)
             }
         }
+    }
+
+    private fun goBackToLogin() {
+        AlertDialog.Builder(this)
+            .setMessage(R.string.back_confirm_exit)
+            .setPositiveButton(android.R.string.ok) { _, _ ->
+                session.clear()
+                startActivity(
+                    Intent(this, LoginActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                )
+                finish()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
     }
 }

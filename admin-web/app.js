@@ -1,4 +1,10 @@
 const STORAGE_KEY = "taxi_groupe_admin_catalog_v3";
+const API_BASE = location.port === "5500" ? "http://127.0.0.1:8090/api" : "/api";
+function adminKey() {
+  return (window.TaxiAuth && TaxiAuth.getAdminKey()) ||
+    localStorage.getItem("taxi_admin_api_key") ||
+    "";
+}
 
 let catalog = { cities: [], regions: [], routes: [] };
 let drawing = false;
@@ -6,6 +12,13 @@ let draftPath = [];
 let draftLine = null;
 let draftMarkers = [];
 let routeLayers = [];
+let labelLayers = [];
+/** null | 'start' | 'end' — clic début/fin de rue */
+let streetPickMode = null;
+let streetStart = null; // { lat, lng, name }
+let streetEnd = null;
+let streetStartMarker = null;
+let streetEndMarker = null;
 
 const map = L.map("map").setView([36.8065, 10.1815], 12);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -54,6 +67,88 @@ async function initCatalog() {
 function saveCatalog() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(catalog));
   render();
+  // Sync vers le serveur (app + admin)
+  fetch(`${API_BASE}/catalog`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Key": adminKey()
+    },
+    body: JSON.stringify(catalog)
+  }).catch(() => {});
+}
+
+async function loadUsers() {
+  const el = document.getElementById("usersList");
+  if (!el) return;
+  try {
+    const res = await fetch(`${API_BASE}/admin/users`, {
+      headers: { "X-Admin-Key": adminKey() }
+    });
+    const data = await res.json();
+    const users = data.users || [];
+    const statUsers = document.getElementById("statUsers");
+    if (statUsers) statUsers.textContent = String(users.length);
+    el.innerHTML =
+      users
+        .map(
+          (u) => `<div class="card">
+            <div class="card-top">
+              <div>
+                <strong>@${u.username}</strong>
+                <div class="meta">${u.name}</div>
+              </div>
+              ${u.demo ? '<span class="badge badge-demo">Demo</span>' : `<span class="badge badge-ok">${u.role}</span>`}
+            </div>
+            <div class="meta" style="margin-top:8px">Tél · ${u.phone}</div>
+            <div class="actions">
+              <button type="button" data-del-user="${u.id}" class="danger">Supprimer</button>
+            </div>
+          </div>`
+        )
+        .join("") || `<div class="empty">Aucun utilisateur pour l’instant</div>`;
+    el.querySelectorAll("[data-del-user]").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        if (!confirm("Supprimer cet utilisateur ?")) return;
+        await fetch(`${API_BASE}/admin/users/${btn.dataset.delUser}`, {
+          method: "DELETE",
+          headers: { "X-Admin-Key": adminKey() }
+        });
+        loadUsers();
+      });
+    });
+  } catch {
+    el.innerHTML = `<p class="hint">API users indisponible</p>`;
+  }
+}
+
+async function loadOtps() {
+  const el = document.getElementById("otpsList");
+  if (!el) return;
+  try {
+    const res = await fetch(`${API_BASE}/admin/otps`, {
+      headers: { "X-Admin-Key": adminKey() }
+    });
+    const data = await res.json();
+    const otps = data.otps || [];
+    el.innerHTML =
+      otps
+        .map(
+          (o) => `<div class="card">
+            <div class="card-top">
+              <div>
+                <strong>${o.phone}</strong>
+                <div class="meta">@${o.username} · ${o.name}</div>
+              </div>
+              <span class="badge badge-demo">OTP ${o.code}</span>
+            </div>
+            <div class="meta" style="margin-top:8px">Expire dans ${o.expiresInSec}s</div>
+          </div>`
+        )
+        .join("") || `<div class="empty">Aucun code en attente</div>`;
+  } catch {
+    el.innerHTML = `<div class="empty">API OTP indisponible</div>`;
+  }
 }
 
 function fillCitySelects() {
@@ -72,47 +167,150 @@ function fillRegionSelect() {
     `<option value="">(aucune région)</option>`;
 }
 
+const VIEW_META = {
+  overview: {
+    section: "Tableau de bord",
+    title: "Vue d’ensemble",
+    subtitle: "Résumé clair — une section = une tâche",
+    map: false
+  },
+  users: {
+    section: "Comptes app",
+    title: "Utilisateurs",
+    subtitle: "Uniquement les comptes de l’application",
+    map: false
+  },
+  otp: {
+    section: "Comptes app",
+    title: "Codes OTP",
+    subtitle: "Codes SMS en attente — séparés des utilisateurs",
+    map: false
+  },
+  cities: {
+    section: "Réseau · étape 1",
+    title: "Villes",
+    subtitle: "Liste à gauche · formulaire en bas · carte à droite",
+    map: true,
+    mapLabel: "Carte — villes",
+    mapHint: "Clique pour remplir le centre d’une nouvelle ville"
+  },
+  regions: {
+    section: "Réseau · étape 2",
+    title: "Régions / zones",
+    subtitle: "Zones visibles dans l’app (hors zone = masque gris)",
+    map: true,
+    mapLabel: "Carte — régions",
+    mapHint: "Clique pour placer le centre de la région"
+  },
+  routes: {
+    section: "Réseau · étape 3",
+    title: "Lignes / rues",
+    subtitle: "Liste des lignes · création séparée · tracé sur la carte",
+    map: true,
+    mapLabel: "Carte — lignes",
+    mapHint: "Active « Tracer », pose 2+ points, puis enregistre"
+  },
+  catalog: {
+    section: "Données",
+    title: "Import / Export",
+    subtitle: "Sauvegarde du catalogue JSON uniquement",
+    map: false
+  }
+};
+
+function showView(viewId) {
+  const meta = VIEW_META[viewId] || VIEW_META.overview;
+  document.querySelectorAll(".nav-item").forEach((b) => {
+    b.classList.toggle("active", b.dataset.view === viewId);
+  });
+  document.querySelectorAll(".view-panel").forEach((p) => {
+    p.classList.toggle("active", p.dataset.view === viewId);
+  });
+  const section = document.getElementById("viewSection");
+  const title = document.getElementById("viewTitle");
+  const subtitle = document.getElementById("viewSubtitle");
+  if (section) section.textContent = meta.section || "Administration";
+  if (title) title.textContent = meta.title;
+  if (subtitle) subtitle.textContent = meta.subtitle;
+
+  const mapWrap = document.getElementById("mapWrap");
+  const layout = document.getElementById("mainLayout");
+  const mapLabel = document.getElementById("mapLabel");
+  const mapHint = document.getElementById("mapHint");
+  if (mapWrap) mapWrap.classList.toggle("is-hidden", !meta.map);
+  if (layout) layout.classList.toggle("map-hidden", !meta.map);
+  if (mapLabel) mapLabel.textContent = meta.mapLabel || "Carte";
+  if (mapHint) mapHint.textContent = meta.mapHint || "";
+  if (meta.map) {
+    setTimeout(() => map.invalidateSize(), 80);
+  }
+  if (viewId === "users") loadUsers();
+  if (viewId === "otp") loadOtps();
+  if (viewId === "overview") updateOverviewStats();
+}
+
+function updateOverviewStats() {
+  const set = (id, n) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = String(n);
+  };
+  set("statCities", catalog.cities.length);
+  set("statRegions", catalog.regions.length);
+  set("statRoutes", catalog.routes.length);
+}
+
 function render() {
   fillCitySelects();
   fillRegionSelect();
+  updateOverviewStats();
 
   citiesList.innerHTML =
     catalog.cities
-      .map(
-        (c) => `
+      .map((c) => {
+        const nReg = catalog.regions.filter((r) => r.cityId === c.id).length;
+        const nRoute = catalog.routes.filter((r) => r.cityId === c.id).length;
+        return `
       <div class="card">
-        <strong>${c.name} (${c.id})</strong>
-        <div class="meta">${c.enabled ? "OUVERTE" : "fermée"} · ${
-          catalog.regions.filter((r) => r.cityId === c.id).length
-        } région(s) · ${
-          catalog.routes.filter((r) => r.cityId === c.id).length
-        } ligne(s)</div>
+        <div class="card-top">
+          <div>
+            <strong>${c.name}</strong>
+            <div class="meta">id · ${c.id}</div>
+          </div>
+          <span class="badge ${c.enabled !== false ? "badge-ok" : "badge-off"}">${
+            c.enabled !== false ? "Ouverte" : "Fermée"
+          }</span>
+        </div>
+        <div class="meta" style="margin-top:8px">${nReg} région(s) · ${nRoute} ligne(s)</div>
         <div class="actions">
-          <button type="button" data-focus="${c.id}">Voir</button>
+          <button type="button" data-focus="${c.id}">Voir sur carte</button>
           <button type="button" class="danger" data-del-city="${c.id}">Supprimer</button>
         </div>
-      </div>`
-      )
-      .join("") || `<div class="meta">Aucune ville</div>`;
+      </div>`;
+      })
+      .join("") || `<div class="empty">Aucune ville — utilise le formulaire ci-dessous</div>`;
 
   const selectedCity = routeCity.value || catalog.cities[0]?.id;
   const regions = catalog.regions.filter((r) => r.cityId === selectedCity);
   regionsList.innerHTML =
     regions
-      .map(
-        (r) => `
+      .map((r) => {
+        const nRoute = catalog.routes.filter((x) => x.regionId === r.id).length;
+        return `
       <div class="card">
-        <strong>${r.name}</strong>
-        <div class="meta">${r.id} · ${
-          catalog.routes.filter((x) => x.regionId === r.id).length
-        } ligne(s)</div>
+        <div class="card-top">
+          <div>
+            <strong>${r.name}</strong>
+            <div class="meta">id · ${r.id}</div>
+          </div>
+          <span class="badge badge-ok">${nRoute} ligne(s)</span>
+        </div>
         <div class="actions">
-          <button type="button" data-focus-region="${r.id}">Voir</button>
+          <button type="button" data-focus-region="${r.id}">Voir sur carte</button>
           <button type="button" class="danger" data-del-region="${r.id}">Supprimer</button>
         </div>
-      </div>`
-      )
-      .join("") || `<div class="meta">Pas encore de région</div>`;
+      </div>`;
+      })
+      .join("") || `<div class="empty">Aucune région pour cette ville</div>`;
 
   const routes = catalog.routes.filter((r) => r.cityId === selectedCity);
   routesList.innerHTML =
@@ -122,31 +320,51 @@ function render() {
           catalog.regions.find((x) => x.id === r.regionId)?.name || r.regionId || "—";
         return `
       <div class="card">
-        <strong>${r.name}</strong>
-        <div class="meta">${regionName} · ${r.path.length} points · ${
-          r.description || ""
-        }</div>
+        <div class="card-top">
+          <div>
+            <strong>${r.name}</strong>
+            <div class="meta">${regionName} · ${(r.path || []).length} points</div>
+          </div>
+        </div>
+        <div class="meta" style="margin-top:6px">${r.description || "Trajet fixe"}</div>
         <div class="actions">
-          <button type="button" data-focus-route="${r.id}">Voir</button>
+          <button type="button" data-focus-route="${r.id}">Voir sur carte</button>
           <button type="button" class="danger" data-del-route="${r.id}">Supprimer</button>
         </div>
       </div>`;
       })
-      .join("") || `<div class="meta">Pas encore de ligne</div>`;
+      .join("") || `<div class="empty">Aucune ligne — crée-en une ci-dessous</div>`;
 
   drawRoutesOnMap();
 }
 
+function nameLabel(text, kind) {
+  return L.divIcon({
+    className: `map-name-label ${kind}`,
+    html: `<span>${text}</span>`,
+    iconSize: [0, 0],
+    iconAnchor: [0, 0]
+  });
+}
+
+function centerOfBounds(minLat, maxLat, minLng, maxLng) {
+  return [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
+}
+
 function drawRoutesOnMap() {
   routeLayers.forEach((l) => map.removeLayer(l));
+  labelLayers.forEach((l) => map.removeLayer(l));
   routeLayers = [];
+  labelLayers = [];
+
   catalog.routes.forEach((r) => {
     if (!r.path?.length) return;
     const latlngs = r.path.map(([lat, lng]) => [lat, lng]);
-    const line = L.polyline(latlngs, { color: "#0B6E4F", weight: 5 }).bindPopup(r.name);
+    const line = L.polyline(latlngs, { color: "#0B6E4F", weight: 5 }).bindPopup(`Ligne : ${r.name}`);
     line.addTo(map);
     routeLayers.push(line);
   });
+
   catalog.cities.forEach((c) => {
     const bounds = [
       [c.minLat, c.minLng],
@@ -157,10 +375,19 @@ function drawRoutesOnMap() {
       weight: 1,
       dashArray: "4 4",
       fillOpacity: 0.03
-    }).bindPopup(c.name);
+    }).bindPopup(`Ville : ${c.name}`);
     rect.addTo(map);
     routeLayers.push(rect);
+
+    const [lat, lng] = centerOfBounds(c.minLat, c.maxLat, c.minLng, c.maxLng);
+    const label = L.marker([lat, lng], {
+      icon: nameLabel(c.name, "city"),
+      interactive: false,
+      keyboard: false
+    }).addTo(map);
+    labelLayers.push(label);
   });
+
   catalog.regions.forEach((r) => {
     const ring =
       r.polygon?.length >= 3
@@ -176,9 +403,219 @@ function drawRoutesOnMap() {
       weight: 2,
       dashArray: "2 4",
       fillOpacity: 0.08
-    }).bindPopup(`Quartier : ${r.name}`);
+    }).bindPopup(`Zone / région : ${r.name}`);
     poly.addTo(map);
     routeLayers.push(poly);
+
+    const [lat, lng] = centerOfBounds(r.minLat, r.maxLat, r.minLng, r.maxLng);
+    const label = L.marker([lat, lng], {
+      icon: nameLabel(r.name, "region"),
+      interactive: false,
+      keyboard: false
+    }).addTo(map);
+    labelLayers.push(label);
+  });
+}
+
+async function reverseGeocode(lat, lng) {
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lng}` +
+      `&zoom=18&addressdetails=1`;
+    const res = await fetch(url, {
+      headers: { Accept: "application/json" }
+    });
+    if (!res.ok) return null;
+    const data = await res.json();
+    const a = data.address || {};
+    const street =
+      a.road || a.pedestrian || a.residential || a.suburb || a.neighbourhood || null;
+    const place = [street, a.city || a.town || a.village || a.county]
+      .filter(Boolean)
+      .join(", ");
+    return { street, label: place || data.display_name || `${lat.toFixed(5)}, ${lng.toFixed(5)}` };
+  } catch {
+    return null;
+  }
+}
+
+function setStreetPickMode(mode) {
+  streetPickMode = mode;
+  drawing = false;
+  document.getElementById("btnPickStart")?.classList.toggle("pick-active", mode === "start");
+  document.getElementById("btnPickEnd")?.classList.toggle("pick-active", mode === "end");
+  const hint = document.getElementById("streetPickHint");
+  if (hint) {
+    hint.textContent =
+      mode === "start"
+        ? "Clique le début de la rue sur la carte…"
+        : mode === "end"
+          ? "Clique la fin de la rue sur la carte…"
+          : "Clique « Début de rue », puis un point ; ensuite « Fin de rue ».";
+  }
+}
+
+function syncRoutePathFromStreetEnds() {
+  if (!streetStart || !streetEnd) return;
+  routePath.value =
+    `${streetStart.lat.toFixed(5)},${streetStart.lng.toFixed(5)} ; ` +
+    `${streetEnd.lat.toFixed(5)},${streetEnd.lng.toFixed(5)}`;
+  draftPath = [
+    [streetStart.lat, streetStart.lng],
+    [streetEnd.lat, streetEnd.lng]
+  ];
+  if (draftLine) map.removeLayer(draftLine);
+  draftLine = L.polyline(draftPath, { color: "#F4A261", weight: 4, dashArray: "6 6" }).addTo(map);
+
+  const nameInput = document.getElementById("routeName");
+  if (nameInput && !nameInput.value.trim() && streetStart.name && streetEnd.name) {
+    nameInput.value = `${streetStart.name} → ${streetEnd.name}`;
+  }
+}
+
+async function placeStreetEndpoint(which, latlng) {
+  const geo = await reverseGeocode(latlng.lat, latlng.lng);
+  const point = {
+    lat: latlng.lat,
+    lng: latlng.lng,
+    name: geo?.street || geo?.label || "Point"
+  };
+  const color = which === "start" ? "#0B6E4F" : "#E76F51";
+  const label = which === "start" ? "A · Début" : "B · Fin";
+
+  if (which === "start") {
+    streetStart = point;
+    if (streetStartMarker) map.removeLayer(streetStartMarker);
+    streetStartMarker = L.circleMarker(latlng, {
+      radius: 8,
+      color,
+      fillColor: color,
+      fillOpacity: 0.9,
+      weight: 2
+    })
+      .bindPopup(`<strong>${label}</strong><br>${point.name}`)
+      .addTo(map)
+      .openPopup();
+  } else {
+    streetEnd = point;
+    if (streetEndMarker) map.removeLayer(streetEndMarker);
+    streetEndMarker = L.circleMarker(latlng, {
+      radius: 8,
+      color,
+      fillColor: color,
+      fillOpacity: 0.9,
+      weight: 2
+    })
+      .bindPopup(`<strong>${label}</strong><br>${point.name}`)
+      .addTo(map)
+      .openPopup();
+  }
+
+  syncRoutePathFromStreetEnds();
+  if (streetStart && streetEnd) {
+    streetPickMode = null;
+    setStreetPickMode(null);
+    try {
+      const path = await snapToRoads([
+        [streetStart.lat, streetStart.lng],
+        [streetEnd.lat, streetEnd.lng]
+      ]);
+      draftPath = path;
+      routePath.value = path.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(" ; ");
+      if (draftLine) map.removeLayer(draftLine);
+      draftLine = L.polyline(path, { color: "#F4A261", weight: 5 }).addTo(map);
+      map.fitBounds(draftLine.getBounds().pad(0.15));
+    } catch (err) {
+      alert("Trajet rue calculé en ligne droite (OSRM: " + (err.message || err) + ")");
+    }
+  } else if (which === "start") {
+    setStreetPickMode("end");
+  }
+}
+
+async function searchMapPlaces(query) {
+  const q = String(query || "").trim();
+  const box = document.getElementById("mapSearchResults");
+  if (!box) return;
+  if (q.length < 2) {
+    box.hidden = true;
+    box.innerHTML = "";
+    return;
+  }
+
+  // D’abord catalogue local (villes / régions)
+  const localHits = [];
+  catalog.cities.forEach((c) => {
+    if (c.name.toLowerCase().includes(q.toLowerCase()) || c.id.includes(q.toLowerCase())) {
+      localHits.push({
+        kind: "Ville",
+        title: c.name,
+        subtitle: `id · ${c.id}`,
+        lat: (c.minLat + c.maxLat) / 2,
+        lng: (c.minLng + c.maxLng) / 2,
+        zoom: 12
+      });
+    }
+  });
+  catalog.regions.forEach((r) => {
+    if (r.name.toLowerCase().includes(q.toLowerCase()) || r.id.includes(q.toLowerCase())) {
+      localHits.push({
+        kind: "Zone",
+        title: r.name,
+        subtitle: `région · ${r.id}`,
+        lat: (r.minLat + r.maxLat) / 2,
+        lng: (r.minLng + r.maxLng) / 2,
+        zoom: 13
+      });
+    }
+  });
+
+  let remote = [];
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q)}` +
+      `&countrycodes=tn&limit=6&addressdetails=1`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (res.ok) {
+      const data = await res.json();
+      remote = (data || []).map((d) => ({
+        kind: d.type === "road" || d.class === "highway" ? "Rue" : "Lieu",
+        title: d.display_name.split(",")[0],
+        subtitle: d.display_name,
+        lat: Number(d.lat),
+        lng: Number(d.lon),
+        zoom: d.type === "road" || d.class === "highway" ? 16 : 14
+      }));
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const hits = [...localHits, ...remote].slice(0, 10);
+  if (!hits.length) {
+    box.hidden = false;
+    box.innerHTML = `<button type="button" disabled>Aucun résultat</button>`;
+    return;
+  }
+
+  box.hidden = false;
+  box.innerHTML = hits
+    .map(
+      (h, i) => `<button type="button" data-hit="${i}">
+        <strong>${h.kind} · ${h.title}</strong>
+        <span class="meta">${h.subtitle}</span>
+      </button>`
+    )
+    .join("");
+
+  box.querySelectorAll("[data-hit]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const h = hits[Number(btn.dataset.hit)];
+      if (!h) return;
+      map.setView([h.lat, h.lng], h.zoom);
+      L.popup().setLatLng([h.lat, h.lng]).setContent(`<strong>${h.title}</strong><br>${h.subtitle}`).openOn(map);
+      box.hidden = true;
+    });
   });
 }
 
@@ -215,6 +652,17 @@ function clearDraft() {
   draftMarkers.forEach((m) => map.removeLayer(m));
   draftMarkers = [];
   routePath.value = "";
+  streetStart = null;
+  streetEnd = null;
+  if (streetStartMarker) {
+    map.removeLayer(streetStartMarker);
+    streetStartMarker = null;
+  }
+  if (streetEndMarker) {
+    map.removeLayer(streetEndMarker);
+    streetEndMarker = null;
+  }
+  setStreetPickMode(null);
 }
 
 document.getElementById("btnAddCity").onclick = () => {
@@ -293,15 +741,37 @@ document.getElementById("btnAddRegion").onclick = () => {
 };
 
 document.getElementById("btnStartPath").onclick = () => {
-  drawing = true;
+  drawing = false;
   clearDraft();
-  alert("Clique les points sur la carte. Double-clic pour terminer.");
+  drawing = true;
+  alert("Clique plusieurs points sur la carte. Double-clic pour terminer.");
 };
 
 document.getElementById("btnClearPath").onclick = () => {
   drawing = false;
   clearDraft();
 };
+
+document.getElementById("btnPickStart")?.addEventListener("click", () => {
+  drawing = false;
+  setStreetPickMode("start");
+});
+
+document.getElementById("btnPickEnd")?.addEventListener("click", () => {
+  drawing = false;
+  if (!streetStart) {
+    alert("Choisis d’abord le début de rue.");
+    setStreetPickMode("start");
+    return;
+  }
+  setStreetPickMode("end");
+});
+
+document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
+  e.preventDefault();
+  const q = document.getElementById("mapSearchInput")?.value || "";
+  searchMapPlaces(q);
+});
 
 document.getElementById("btnAddRoute").onclick = async () => {
   const cityId = routeCity.value;
@@ -361,7 +831,7 @@ async function snapToRoads(waypoints) {
   return out;
 }
 
-document.getElementById("btnExport").onclick = () => {
+function exportCatalog() {
   const blob = new Blob([JSON.stringify(catalog, null, 2)], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -369,10 +839,9 @@ document.getElementById("btnExport").onclick = () => {
   a.download = "taxi_groupe_catalog.json";
   a.click();
   URL.revokeObjectURL(url);
-};
+}
 
-document.getElementById("fileImport").onchange = async (e) => {
-  const file = e.target.files?.[0];
+async function importCatalogFile(file) {
   if (!file) return;
   try {
     const text = await file.text();
@@ -385,7 +854,18 @@ document.getElementById("fileImport").onchange = async (e) => {
   } catch (err) {
     alert(err.message || "Import impossible");
   }
-};
+}
+
+document.getElementById("btnExport").onclick = exportCatalog;
+document.getElementById("btnExport2")?.addEventListener("click", exportCatalog);
+document.getElementById("fileImport").onchange = (e) => importCatalogFile(e.target.files?.[0]);
+document.getElementById("fileImport2")?.addEventListener("change", (e) => importCatalogFile(e.target.files?.[0]));
+
+document.getElementById("mainNav")?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-view]");
+  if (!btn) return;
+  showView(btn.dataset.view);
+});
 
 citiesList.addEventListener("click", (e) => {
   const focus = e.target.getAttribute("data-focus");
@@ -454,11 +934,17 @@ routeCity.addEventListener("change", () => {
   render();
 });
 
-map.on("click", (e) => {
+map.on("click", async (e) => {
+  if (streetPickMode === "start" || streetPickMode === "end") {
+    await placeStreetEndpoint(streetPickMode, e.latlng);
+    return;
+  }
   if (!drawing) {
     const value = `${e.latlng.lat.toFixed(5)},${e.latlng.lng.toFixed(5)}`;
-    document.getElementById("cityCenter").value = value;
-    document.getElementById("regionCenter").value = value;
+    const cityCenter = document.getElementById("cityCenter");
+    const regionCenter = document.getElementById("regionCenter");
+    if (cityCenter) cityCenter.value = value;
+    if (regionCenter) regionCenter.value = value;
     return;
   }
   draftPath.push([e.latlng.lat, e.latlng.lng]);
@@ -474,4 +960,23 @@ map.on("dblclick", (e) => {
   drawing = false;
 });
 
-initCatalog();
+document.getElementById("btnRefreshUsers")?.addEventListener("click", loadUsers);
+document.getElementById("btnRefreshOtps")?.addEventListener("click", loadOtps);
+document.getElementById("btnLogout")?.addEventListener("click", () => TaxiAuth.logout());
+
+(function syncSessionUi() {
+  const s = TaxiAuth.readSession?.();
+  const who = document.getElementById("adminWho");
+  const chip = document.getElementById("sessionChip");
+  if (s?.username) {
+    if (who) who.textContent = "@" + s.username;
+    if (chip) chip.textContent = "Connecté · " + s.username;
+  }
+})();
+
+initCatalog().then(() => {
+  showView("overview");
+  loadUsers();
+  loadOtps();
+  setInterval(loadOtps, 8000);
+});

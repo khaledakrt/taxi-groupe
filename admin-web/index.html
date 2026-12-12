@@ -6,77 +6,262 @@
   <title>Taxi Groupe — Admin</title>
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <link rel="stylesheet" href="styles.css" />
+  <script src="auth.js"></script>
+  <script>if (!TaxiAuth.requireAuth()) { /* redirect */ }</script>
 </head>
-<body>
-  <header class="top">
-    <div>
-      <h1>Taxi Groupe Admin</h1>
-      <p>Villes ouvertes (ex. Tunis + Ariana) → lignes. La carte suit les frontières des villes dispo.</p>
+<body class="shell">
+  <aside class="sidebar" aria-label="Menu admin">
+    <div class="brand">
+      <div class="brand-mark">TG</div>
+      <div>
+        <strong>Taxi Groupe</strong>
+        <span id="adminWho">Administration</span>
+      </div>
     </div>
-    <div class="top-actions">
-      <a class="file-btn" href="./taxi-groupe.apk" download="taxi-groupe.apk">Télécharger l’APK</a>
-      <button id="btnExport" type="button">Exporter JSON</button>
-      <label class="file-btn">Importer JSON<input id="fileImport" type="file" accept="application/json" hidden /></label>
+
+    <nav class="nav" id="mainNav">
+      <p class="nav-group">Tableau de bord</p>
+      <button type="button" class="nav-item active" data-view="overview">Vue d’ensemble</button>
+
+      <p class="nav-group">Comptes app</p>
+      <button type="button" class="nav-item" data-view="users">Utilisateurs</button>
+      <button type="button" class="nav-item" data-view="otp">Codes OTP</button>
+
+      <p class="nav-group">Réseau</p>
+      <button type="button" class="nav-item" data-view="cities">1 · Villes</button>
+      <button type="button" class="nav-item" data-view="regions">2 · Régions / zones</button>
+      <button type="button" class="nav-item" data-view="routes">3 · Lignes / rues</button>
+
+      <p class="nav-group">Données</p>
+      <button type="button" class="nav-item" data-view="catalog">Import / Export</button>
+    </nav>
+
+    <div class="sidebar-foot">
+      <a class="nav-link" href="./download.html">Téléchargement APK</a>
+      <button type="button" class="nav-link nav-logout" id="btnLogout">Se déconnecter</button>
     </div>
-  </header>
+  </aside>
 
-  <main class="layout">
-    <aside class="panel">
-      <section>
-        <h2>Villes ouvertes</h2>
-        <div id="citiesList" class="list"></div>
-      </section>
+  <div class="workspace">
+    <header class="topbar">
+      <div>
+        <p class="eyebrow" id="viewSection">Administration</p>
+        <h1 id="viewTitle">Vue d’ensemble</h1>
+        <p id="viewSubtitle">Pilotage des fonctions de l’application</p>
+      </div>
+      <div class="top-actions">
+        <span class="session-chip" id="sessionChip">Connecté</span>
+      </div>
+    </header>
 
-      <section>
-        <h2>Ouvrir une ville</h2>
-        <label>Id <input id="cityId" placeholder="sfax" /></label>
-        <label>Nom <input id="cityName" placeholder="Sfax" /></label>
-        <label>Centre lat,lng <input id="cityCenter" placeholder="34.74,10.76" /></label>
-        <button id="btnAddCity" type="button">Ouvrir la ville</button>
-        <p class="hint">Clique aussi sur la carte pour remplir le centre.</p>
-      </section>
+    <div class="layout" id="mainLayout">
+      <aside class="panel">
 
-      <section>
-        <h2>Régions</h2>
-        <div id="regionsList" class="list"></div>
-        <label>Ville
-          <select id="regionCity"></select>
-        </label>
-        <label>Id région <input id="regionId" placeholder="sfax_centre" /></label>
-        <label>Nom <input id="regionName" placeholder="Centre" /></label>
-        <label>Centre lat,lng <input id="regionCenter" placeholder="34.74,10.76" /></label>
-        <label>Rayon (°) <input id="regionDelta" type="number" step="0.01" value="0.04" /></label>
-        <button id="btnAddRegion" type="button">Ajouter la région</button>
-        <p class="hint">Une région = zone visible dans l’app (carte grisée hors zone).</p>
-      </section>
+        <!-- OVERVIEW -->
+        <section class="view-panel active" data-view="overview" id="panel-overview">
+          <div class="stats">
+            <article class="stat"><span class="stat-label">Villes</span><strong id="statCities">0</strong></article>
+            <article class="stat"><span class="stat-label">Régions</span><strong id="statRegions">0</strong></article>
+            <article class="stat"><span class="stat-label">Lignes</span><strong id="statRoutes">0</strong></article>
+            <article class="stat"><span class="stat-label">Utilisateurs</span><strong id="statUsers">0</strong></article>
+          </div>
+          <div class="block">
+            <div class="block-head"><h2>Parcours recommandé</h2></div>
+            <ol class="steps">
+              <li><strong>Villes</strong> — ouvrir les wilayas disponibles</li>
+              <li><strong>Régions / zones</strong> — définir les frontières visibles dans l’app</li>
+              <li><strong>Lignes / rues</strong> — tracer les trajets fixes</li>
+              <li><strong>Utilisateurs</strong> — suivre les comptes inscrits</li>
+            </ol>
+          </div>
+        </section>
 
-      <section>
-        <h2>Ajouter une ligne</h2>
-        <label>Ville
-          <select id="routeCity"></select>
-        </label>
-        <label>Région
-          <select id="routeRegion"></select>
-        </label>
-        <label>Nom ligne <input id="routeName" placeholder="Centre ↔ Médina" /></label>
-        <label>Description <input id="routeDesc" placeholder="Trajet fixe" /></label>
-        <p class="hint">Mode tracé : pose 2+ points (départ / arrêts / arrivée). À l’enregistrement, le trajet est collé aux <strong>vraies rues</strong> (itinéraire voiture).</p>
-        <div class="row">
-          <button id="btnStartPath" type="button">Tracer sur la carte</button>
-          <button id="btnClearPath" type="button" class="ghost">Effacer tracé</button>
+        <!-- USERS -->
+        <section class="view-panel" data-view="users" id="panel-users">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Liste des utilisateurs</h2>
+                <p class="block-desc">Comptes créés depuis l’application mobile</p>
+              </div>
+              <button id="btnRefreshUsers" type="button" class="ghost">Rafraîchir</button>
+            </div>
+            <div id="usersList" class="list"></div>
+          </div>
+        </section>
+
+        <!-- OTP -->
+        <section class="view-panel" data-view="otp" id="panel-otp">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Codes en attente</h2>
+                <p class="block-desc">Visible ici tant que Twilio n’est pas branché</p>
+              </div>
+              <button id="btnRefreshOtps" type="button" class="ghost">Rafraîchir</button>
+            </div>
+            <div id="otpsList" class="list"></div>
+          </div>
+        </section>
+
+        <!-- CITIES : liste séparée du formulaire -->
+        <section class="view-panel" data-view="cities" id="panel-cities">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Liste des villes</h2>
+                <p class="block-desc">Villes déjà ouvertes dans l’app</p>
+              </div>
+            </div>
+            <div id="citiesList" class="list"></div>
+          </div>
+
+          <div class="block form-block">
+            <div class="block-head">
+              <div>
+                <h2>Ajouter une ville</h2>
+                <p class="block-desc">Remplis les champs ou clique le centre sur la carte</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label>Identifiant technique
+                <input id="cityId" placeholder="ex. sfax" />
+              </label>
+              <label>Nom affiché
+                <input id="cityName" placeholder="ex. Sfax" />
+              </label>
+              <label class="full">Centre (lat, lng)
+                <input id="cityCenter" placeholder="34.74,10.76" />
+              </label>
+            </div>
+            <button id="btnAddCity" type="button" class="btn-primary">Enregistrer la ville</button>
+          </div>
+        </section>
+
+        <!-- REGIONS -->
+        <section class="view-panel" data-view="regions" id="panel-regions">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Liste des régions</h2>
+                <p class="block-desc">Zones visibles (masque gris hors zone dans l’app)</p>
+              </div>
+            </div>
+            <div id="regionsList" class="list"></div>
+          </div>
+
+          <div class="block form-block">
+            <div class="block-head">
+              <div>
+                <h2>Ajouter une région</h2>
+                <p class="block-desc">Choisis d’abord la ville parente</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label>Ville
+                <select id="regionCity"></select>
+              </label>
+              <label>Id région
+                <input id="regionId" placeholder="ex. sfax_centre" />
+              </label>
+              <label>Nom
+                <input id="regionName" placeholder="ex. Centre" />
+              </label>
+              <label>Rayon (°)
+                <input id="regionDelta" type="number" step="0.01" value="0.04" />
+              </label>
+              <label class="full">Centre (lat, lng)
+                <input id="regionCenter" placeholder="34.74,10.76" />
+              </label>
+            </div>
+            <button id="btnAddRegion" type="button" class="btn-primary">Enregistrer la région</button>
+          </div>
+        </section>
+
+        <!-- ROUTES -->
+        <section class="view-panel" data-view="routes" id="panel-routes">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Liste des lignes</h2>
+                <p class="block-desc">Trajets fixes collés aux rues</p>
+              </div>
+            </div>
+            <div id="routesList" class="list"></div>
+          </div>
+
+          <div class="block form-block">
+            <div class="block-head">
+              <div>
+                <h2>Créer une ligne</h2>
+                <p class="block-desc">Trace 2+ points sur la carte, puis enregistre</p>
+              </div>
+            </div>
+            <div class="form-grid">
+              <label>Ville
+                <select id="routeCity"></select>
+              </label>
+              <label>Région
+                <select id="routeRegion"></select>
+              </label>
+              <label class="full">Nom de la ligne
+                <input id="routeName" placeholder="Centre ↔ Médina" />
+              </label>
+              <label class="full">Description
+                <input id="routeDesc" placeholder="Trajet fixe" />
+              </label>
+            </div>
+            <div class="row">
+              <button id="btnPickStart" type="button">1 · Début de rue</button>
+              <button id="btnPickEnd" type="button">2 · Fin de rue</button>
+            </div>
+            <div class="row">
+              <button id="btnStartPath" type="button" class="ghost">Points manuels</button>
+              <button id="btnClearPath" type="button" class="ghost">Effacer le tracé</button>
+            </div>
+            <p class="block-desc" id="streetPickHint">Clique « Début de rue », puis un point sur la carte ; ensuite « Fin de rue ».</p>
+            <label class="full">Points du trajet
+              <textarea id="routePath" rows="3" placeholder="36.80,10.18 ; 36.81,10.19"></textarea>
+            </label>
+            <button id="btnAddRoute" type="button" class="btn-primary">Enregistrer la ligne</button>
+          </div>
+        </section>
+
+        <!-- CATALOG -->
+        <section class="view-panel" data-view="catalog" id="panel-catalog">
+          <div class="block">
+            <div class="block-head">
+              <div>
+                <h2>Sauvegarde catalogue</h2>
+                <p class="block-desc">Fichier JSON partagé avec l’app Android</p>
+              </div>
+            </div>
+            <div class="row">
+              <button id="btnExport" type="button" class="btn-primary">Exporter JSON</button>
+              <button id="btnExport2" type="button" class="ghost">Exporter (copie)</button>
+              <label class="file-btn">Importer JSON<input id="fileImport" type="file" accept="application/json" hidden /></label>
+              <label class="file-btn">Importer (copie)<input id="fileImport2" type="file" accept="application/json" hidden /></label>
+            </div>
+          </div>
+        </section>
+      </aside>
+
+      <div id="mapWrap" class="map-wrap is-hidden">
+        <div class="map-toolbar">
+          <div class="map-toolbar-left">
+            <strong id="mapLabel">Carte</strong>
+            <span class="meta" id="mapHint">Clique pour placer un centre / tracer une ligne</span>
+          </div>
+          <form class="map-search" id="mapSearchForm">
+            <input id="mapSearchInput" type="search" placeholder="Rechercher ville, zone, rue…" autocomplete="off" />
+            <button type="submit">Chercher</button>
+          </form>
         </div>
-        <textarea id="routePath" rows="4" placeholder="36.80,10.18 ; 36.81,10.19"></textarea>
-        <button id="btnAddRoute" type="button">Enregistrer la ligne</button>
-      </section>
-
-      <section>
-        <h2>Lignes de la ville</h2>
-        <div id="routesList" class="list"></div>
-      </section>
-    </aside>
-
-    <div id="map" aria-label="Carte admin"></div>
-  </main>
+        <div id="mapSearchResults" class="map-search-results" hidden></div>
+        <div id="map" aria-label="Carte admin"></div>
+      </div>
+    </div>
+  </div>
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="app.js"></script>

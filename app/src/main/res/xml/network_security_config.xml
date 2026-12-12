@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- API VPS en HTTP (port 8088) tant que HTTPS n’est pas branché -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">5.189.190.131</domain>
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

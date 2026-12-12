@@ -10,16 +10,19 @@ import com.taxigroupe.tn.data.model.Driver
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.tasks.await
 
 class DriverRepository {
 
     private val auth: FirebaseAuth? by lazy {
-        if (AppConfig.DEMO_MODE) null else FirebaseAuth.getInstance()
+        if (AppConfig.DEMO_MODE) null
+        else runCatching { FirebaseAuth.getInstance() }.getOrNull()
     }
 
     private val db: FirebaseFirestore? by lazy {
-        if (AppConfig.DEMO_MODE) null else FirebaseFirestore.getInstance()
+        if (AppConfig.DEMO_MODE) null
+        else runCatching { FirebaseFirestore.getInstance() }.getOrNull()
     }
 
     fun currentUid(): String? =
@@ -32,7 +35,7 @@ class DriverRepository {
         }
         val firebaseAuth = auth ?: return
         if (firebaseAuth.currentUser == null) {
-            firebaseAuth.signInAnonymously().await()
+            runCatching { firebaseAuth.signInAnonymously().await() }
         }
     }
 
@@ -129,13 +132,8 @@ class DriverRepository {
             DemoDriverStore.seedIfEmpty()
             return DemoDriverStore.observe(cityId, regionId, routeId)
         }
+        val collection = db?.collection(COLLECTION) ?: return flowOf(emptyList())
         return callbackFlow {
-            val collection = db?.collection(COLLECTION)
-            if (collection == null) {
-                trySend(emptyList())
-                close()
-                return@callbackFlow
-            }
             val registration: ListenerRegistration = collection
                 .whereEqualTo("cityId", cityId)
                 .whereEqualTo("online", true)

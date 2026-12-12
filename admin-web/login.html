@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Connexion — Taxi Groupe Admin</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body class="login-page">
+  <main class="login-card">
+    <div class="brand login-brand">
+      <div class="brand-mark">TG</div>
+      <div>
+        <strong>Taxi Groupe</strong>
+        <span>Administration sécurisée</span>
+      </div>
+    </div>
+
+    <h1>Connexion</h1>
+    <p class="login-lead">Accès réservé à l’équipe. Entrez votre identifiant et mot de passe.</p>
+
+    <form id="loginForm" autocomplete="on">
+      <label>Identifiant
+        <input id="username" name="username" type="text" required autocomplete="username" placeholder="admin" />
+      </label>
+      <label>Mot de passe
+        <input id="password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••" />
+      </label>
+      <p id="loginError" class="login-error" hidden></p>
+      <button type="submit">Se connecter</button>
+    </form>
+
+    <p class="meta login-foot">
+      <a href="./download.html">← Retour téléchargement APK</a>
+    </p>
+  </main>
+
+  <script src="auth.js"></script>
+  <script>
+    if (TaxiAuth.isLoggedIn()) {
+      location.replace("./index.html");
+    }
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const err = document.getElementById("loginError");
+      err.hidden = true;
+      const username = document.getElementById("username").value.trim();
+      const password = document.getElementById("password").value;
+      try {
+        await TaxiAuth.login(username, password);
+        location.replace("./index.html");
+      } catch (ex) {
+        err.textContent = ex.message || "Identifiants incorrects";
+        err.hidden = false;
+      }
+    });
+  </script>
+</body>
+</html>

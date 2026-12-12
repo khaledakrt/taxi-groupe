@@ -1,0 +1,20 @@
+[Unit]
+Description=Taxi Groupe API
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/var/www/taxi-groupe/server
+Environment=PORT=8090
+Environment=DATA_DIR=/var/www/taxi-groupe/data
+Environment=ADMIN_API_KEY=taxi-admin-change-me
+Environment=ADMIN_USER=admin
+Environment=ADMIN_PASSWORD=TaxiGroupe2026
+ExecStart=/usr/bin/node /var/www/taxi-groupe/server/index.js
+Restart=always
+RestartSec=3
+User=www-data
+Group=www-data
+
+[Install]
+WantedBy=multi-user.target

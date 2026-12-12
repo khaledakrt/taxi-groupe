@@ -4,6 +4,8 @@
     <color name="brand_dark">#084C37</color>
     <color name="brand_accent">#F4A261</color>
     <color name="panel_bg">#FFFFFFF2</color>
+    <color name="bg_soft">#EEF3F0</color>
+    <color name="line_soft">#D5E0DA</color>
     <color name="text_secondary">#5C6B73</color>
     <color name="black">#FF000000</color>
     <color name="white">#FFFFFFFF</color>

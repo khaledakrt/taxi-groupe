@@ -29,7 +29,10 @@ class LoginActivity : AppCompatActivity() {
         setContentView(binding.root)
         com.taxigroupe.tn.ui.UiInsets.pinVertical(binding.scroll)
         session = SessionStore.get(this)
-        CityRouteStore.get(this)
+        val store = CityRouteStore.get(this)
+        lifecycleScope.launch {
+            store.refreshFromApi()
+        }
 
         if (session.isLoggedIn) {
             openHome(session.role == "driver")

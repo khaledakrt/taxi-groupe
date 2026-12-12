@@ -70,7 +70,7 @@
             <ol class="steps">
               <li><strong>Villes</strong> — nom + clic centre sur la carte</li>
               <li><strong>Zones</strong> — nom + clic centre sur la carte</li>
-              <li><strong>Lignes</strong> — Rue ou Autoroute · 2 clics · auto</li>
+              <li><strong>Lignes</strong> — nom + clics sur la carte + enregistrer</li>
               <li><strong>Utilisateurs</strong> — suivre les comptes inscrits</li>
             </ol>
           </div>
@@ -204,53 +204,57 @@
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Créer une ligne</h2>
-                <p class="block-desc">Choisis le type, puis 2 clics sur la carte</p>
+                <h2>Identifier une ligne taxi</h2>
+                <p class="block-desc">Donne un nom, puis clique la route sur la carte</p>
               </div>
             </div>
 
-            <div class="type-toggle" id="routeKindToggle" role="group" aria-label="Type de trajet">
-              <button type="button" class="type-btn is-active" data-kind="street">Rue / avenue</button>
-              <button type="button" class="type-btn" data-kind="highway">Autoroute</button>
+            <div class="form-grid">
+              <label class="full">Nom de la ligne
+                <input id="routeName" placeholder="ex. Jbel Oust → Tunis / A1" />
+              </label>
+              <label>Ville
+                <select id="routeCity"></select>
+              </label>
+              <label>Type
+                <select id="routeKindSelect">
+                  <option value="street">Rue / avenue</option>
+                  <option value="highway">Autoroute</option>
+                </select>
+              </label>
             </div>
-
-            <label class="full">Ville (optionnel — détectée auto)
-              <select id="routeCity"></select>
-            </label>
             <select id="routeRegion" hidden></select>
-            <input id="routeName" type="hidden" />
             <input id="routeDesc" type="hidden" value="" />
             <textarea id="routePath" hidden></textarea>
 
             <div class="big-coach" id="streetPickHint">
-              <strong>1 · Clique le départ</strong>
-              <span>Ensuite clique l’arrivée — la ligne se crée toute seule</span>
-            </div>
-
-            <div class="route-flow">
-              <div class="status-card" id="routeStartCard">
-                <div class="status-top"><span class="step-dot">A</span><strong>Départ</strong></div>
-                <p class="meta" id="routeStartText">En attente…</p>
-              </div>
-              <div class="status-card" id="routeEndCard">
-                <div class="status-top"><span class="step-dot">B</span><strong>Arrivée</strong></div>
-                <p class="meta" id="routeEndText">En attente…</p>
-              </div>
+              <strong>Clique sur la carte pour tracer</strong>
+              <span id="routePointCount">0 point — il en faut au moins 2</span>
             </div>
 
             <p class="toast-ok" id="routeToast" hidden></p>
-            <button id="btnClearPath" type="button" class="ghost" style="width:100%">Recommencer</button>
-            <button id="btnAddRoute" type="button" hidden>Enregistrer</button>
-            <button id="btnStartPath" type="button" hidden>Manuel</button>
-            <button id="btnPickStart" type="button" hidden>Début</button>
-            <button id="btnPickEnd" type="button" hidden>Fin</button>
+
+            <div class="row">
+              <button id="btnClearPath" type="button" class="ghost">Effacer le tracé</button>
+            </div>
+            <button id="btnAddRoute" type="button" class="btn-primary" disabled>Enregistrer cette ligne</button>
+
+            <!-- leftovers for old handlers -->
+            <div id="routeStartCard" hidden></div>
+            <div id="routeEndCard" hidden></div>
+            <span id="routeStartText" hidden></span>
+            <span id="routeEndText" hidden></span>
+            <div id="routeKindToggle" hidden></div>
+            <button id="btnStartPath" type="button" hidden></button>
+            <button id="btnPickStart" type="button" hidden></button>
+            <button id="btnPickEnd" type="button" hidden></button>
           </div>
 
           <div class="block">
             <div class="block-head">
               <div>
-                <h2>Lignes créées</h2>
-                <p class="block-desc">Rues et autoroutes</p>
+                <h2>Lignes des taxis</h2>
+                <p class="block-desc">Trajets autorisés visibles dans l’app</p>
               </div>
             </div>
             <div id="routesList" class="list"></div>

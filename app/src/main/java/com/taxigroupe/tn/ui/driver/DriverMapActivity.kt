@@ -64,6 +64,7 @@ class DriverMapActivity : AppCompatActivity() {
         binding = ActivityDriverMapBinding.inflate(layoutInflater)
         setContentView(binding.root)
         store = CityRouteStore.get(this)
+        lifecycleScope.launch { store.refreshFromApi() }
         session = SessionStore.get(this)
         session.syncRuntimeFlags()
         leaflet = LeafletMapController(binding.map)

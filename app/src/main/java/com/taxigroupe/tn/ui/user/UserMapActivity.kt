@@ -62,6 +62,10 @@ class UserMapActivity : AppCompatActivity() {
         binding = ActivityUserMapBinding.inflate(layoutInflater)
         setContentView(binding.root)
         store = CityRouteStore.get(this)
+        lifecycleScope.launch {
+            store.refreshFromApi()
+            if (::binding.isInitialized) resolveRegionAndListen()
+        }
         session = SessionStore.get(this)
         session.syncRuntimeFlags()
         leaflet = LeafletMapController(binding.map)

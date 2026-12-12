@@ -1,13 +1,18 @@
 package com.taxigroupe.tn.data
 
 import android.content.Context
+import com.taxigroupe.tn.AppConfig
 import com.taxigroupe.tn.data.model.City
 import com.taxigroupe.tn.data.model.LatLngPoint
 import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.RouteStop
 import com.taxigroupe.tn.data.model.TaxiRoute
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
  * Source dynamique des villes / régions / lignes.
@@ -23,6 +28,45 @@ class CityRouteStore private constructor(context: Context) {
             seedFromCatalogAsset()
             prefs.edit().putInt(KEY_VERSION, STORE_VERSION).apply()
         }
+    }
+
+    /** Tire le catalogue admin (villes / zones / lignes) depuis le serveur. */
+    suspend fun refreshFromApi(): Boolean = withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL(AppConfig.API_BASE_URL + "/catalog").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 12_000
+                readTimeout = 12_000
+            }
+            if (conn.responseCode !in 200..299) return@withContext false
+            val raw = conn.inputStream.bufferedReader().use { it.readText() }
+            applyCatalogJson(JSONObject(raw))
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun applyCatalogJson(root: JSONObject) {
+        val citiesIn = root.optJSONArray("cities") ?: JSONArray()
+        val regionsIn = root.optJSONArray("regions") ?: JSONArray()
+        val routesIn = root.optJSONArray("routes") ?: JSONArray()
+        if (citiesIn.length() == 0 && routesIn.length() == 0) return
+
+        val cities = JSONArray()
+        for (i in 0 until citiesIn.length()) cities.put(citiesIn.getJSONObject(i))
+        val regions = JSONArray()
+        for (i in 0 until regionsIn.length()) regions.put(regionsIn.getJSONObject(i))
+        val routes = JSONArray()
+        for (i in 0 until routesIn.length()) {
+            routes.put(normalizeRouteJson(routesIn.getJSONObject(i)))
+        }
+        prefs.edit()
+            .putString(KEY_CITIES, cities.toString())
+            .putString(KEY_REGIONS, regions.toString())
+            .putString(KEY_ROUTES, routes.toString())
+            .putInt(KEY_VERSION, STORE_VERSION)
+            .apply()
     }
 
     fun getCities(onlyEnabled: Boolean = true): List<City> {

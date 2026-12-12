@@ -130,14 +130,17 @@
             </ol>
             <div class="form-grid">
               <label class="full">Nom de la ville
-                <input id="cityName" placeholder="ex. Sfax" />
+                <input id="cityName" placeholder="ex. Jbel Oust" />
               </label>
+            </div>
+            <div class="row">
+              <button id="btnLocateCity" type="button" class="ghost">Trouver sur la carte</button>
             </div>
             <input id="cityId" type="hidden" />
             <input id="cityCenter" type="hidden" />
             <div class="status-card" id="cityStatus">
               <strong>Centre</strong>
-              <p class="meta" id="cityStatusText">Pas encore choisi — clique sur la carte</p>
+              <p class="meta" id="cityStatusText">Pas encore choisi — cherche le nom ou clique sur la carte</p>
             </div>
             <button id="btnAddCity" type="button" class="btn-primary">Enregistrer la ville</button>
           </div>
@@ -182,12 +185,15 @@
                 <input id="regionName" placeholder="ex. Centre-ville" />
               </label>
             </div>
+            <div class="row">
+              <button id="btnLocateRegion" type="button" class="ghost">Trouver sur la carte</button>
+            </div>
             <input id="regionId" type="hidden" />
             <input id="regionDelta" type="hidden" value="0.04" />
             <input id="regionCenter" type="hidden" />
             <div class="status-card" id="regionStatus">
               <strong>Centre de zone</strong>
-              <p class="meta" id="regionStatusText">Pas encore choisi — clique sur la carte</p>
+              <p class="meta" id="regionStatusText">Pas encore choisi — cherche le nom ou clique sur la carte</p>
             </div>
             <button id="btnAddRegion" type="button" class="btn-primary">Enregistrer la zone</button>
           </div>

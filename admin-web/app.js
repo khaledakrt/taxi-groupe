@@ -19,6 +19,7 @@ let streetStart = null; // { lat, lng, name }
 let streetEnd = null;
 let streetStartMarker = null;
 let streetEndMarker = null;
+let placeMarker = null; // marqueur centre ville / zone
 
 const map = L.map("map").setView([36.8065, 10.1815], 12);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
@@ -189,6 +190,78 @@ function armRouteDrawing() {
   else if (!streetEnd) setStreetPickMode("end");
   else setStreetPickMode(null);
   updateRouteWizard();
+}
+
+function disarmMapTools() {
+  drawing = false;
+  streetPickMode = null;
+  document.getElementById("btnPickStart")?.classList.remove("pick-active");
+  document.getElementById("btnPickEnd")?.classList.remove("pick-active");
+}
+
+function setPlaceMarker(latlng, label) {
+  if (placeMarker) map.removeLayer(placeMarker);
+  placeMarker = L.circleMarker(latlng, {
+    radius: 10,
+    color: "#0B6E4F",
+    fillColor: "#F4A261",
+    fillOpacity: 0.95,
+    weight: 3
+  })
+    .bindPopup(label)
+    .addTo(map)
+    .openPopup();
+}
+
+function setCityCenter(lat, lng, label) {
+  const value = `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+  const cityCenter = document.getElementById("cityCenter");
+  if (cityCenter) cityCenter.value = value;
+  setPlaceMarker([lat, lng], label || "Centre de ville choisi");
+  updateCityStatus();
+}
+
+function setRegionCenter(lat, lng, label) {
+  const value = `${Number(lat).toFixed(5)},${Number(lng).toFixed(5)}`;
+  const regionCenter = document.getElementById("regionCenter");
+  if (regionCenter) regionCenter.value = value;
+  setPlaceMarker([lat, lng], label || "Centre de zone choisi");
+  updateRegionStatus();
+}
+
+async function locatePlaceByName(query, kind) {
+  const q = String(query || "").trim();
+  if (q.length < 2) {
+    alert("Écris d’abord le nom");
+    return;
+  }
+  const hint =
+    kind === "city"
+      ? document.getElementById("cityStatusText")
+      : document.getElementById("regionStatusText");
+  if (hint) hint.textContent = `Recherche de « ${q} »…`;
+  try {
+    const url =
+      `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q + ", Tunisie")}` +
+      `&countrycodes=tn&limit=5&addressdetails=1`;
+    const res = await fetch(url, { headers: { Accept: "application/json" } });
+    if (!res.ok) throw new Error("Recherche indisponible");
+    const data = await res.json();
+    if (!data?.length) {
+      alert(`Aucun lieu trouvé pour « ${q} ». Zoome la carte et clique manuellement.`);
+      if (hint) hint.textContent = "Pas trouvé — clique directement sur la carte";
+      return;
+    }
+    const hit = data[0];
+    const lat = Number(hit.lat);
+    const lng = Number(hit.lon);
+    const label = hit.display_name?.split(",")[0] || q;
+    map.setView([lat, lng], 13);
+    if (kind === "city") setCityCenter(lat, lng, `Centre · ${label}`);
+    else setRegionCenter(lat, lng, `Centre · ${label}`);
+  } catch (err) {
+    alert(err.message || "Recherche impossible");
+  }
 }
 
 function formatDate(value) {
@@ -513,13 +586,19 @@ function showView(viewId) {
   if (mapLabel) mapLabel.textContent = meta.mapLabel || "Carte";
   if (mapHint) mapHint.textContent = meta.mapHint || "";
   if (meta.map) {
-    setTimeout(() => map.invalidateSize(), 80);
+    setTimeout(() => map.invalidateSize(), 120);
   }
   if (viewId === "users") loadUsers();
   if (viewId === "otp") loadOtps();
   if (viewId === "overview") updateOverviewStats();
-  if (viewId === "cities") updateCityStatus();
-  if (viewId === "regions") updateRegionStatus();
+  if (viewId === "cities") {
+    disarmMapTools();
+    updateCityStatus();
+  }
+  if (viewId === "regions") {
+    disarmMapTools();
+    updateRegionStatus();
+  }
   if (viewId === "routes") armRouteDrawing();
 }
 
@@ -965,6 +1044,10 @@ document.getElementById("btnAddCity").onclick = () => {
   document.getElementById("cityName").value = "";
   document.getElementById("cityCenter").value = "";
   document.getElementById("cityId").value = "";
+  if (placeMarker) {
+    map.removeLayer(placeMarker);
+    placeMarker = null;
+  }
   updateCityStatus();
 };
 
@@ -1059,6 +1142,21 @@ document.getElementById("cityName")?.addEventListener("input", updateCityStatus)
 document.getElementById("regionName")?.addEventListener("input", updateRegionStatus);
 document.getElementById("regionSize")?.addEventListener("change", updateRegionStatus);
 document.getElementById("routeName")?.addEventListener("input", updateRouteWizard);
+document.getElementById("btnLocateCity")?.addEventListener("click", () => {
+  locatePlaceByName(document.getElementById("cityName")?.value, "city");
+});
+document.getElementById("btnLocateRegion")?.addEventListener("click", () => {
+  const name = document.getElementById("regionName")?.value;
+  const cityId = document.getElementById("regionCity")?.value;
+  const cityName = catalog.cities.find((c) => c.id === cityId)?.name || "";
+  locatePlaceByName(name ? `${name} ${cityName}` : cityName, "region");
+});
+document.getElementById("cityName")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") {
+    e.preventDefault();
+    locatePlaceByName(e.target.value, "city");
+  }
+});
 
 document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
   e.preventDefault();
@@ -1241,44 +1339,35 @@ routeCity.addEventListener("change", () => {
 });
 
 map.on("click", async (e) => {
-  if (streetPickMode === "start" || streetPickMode === "end") {
-    await placeStreetEndpoint(streetPickMode, e.latlng);
+  const activeView = document.querySelector(".view-panel.active")?.dataset?.view;
+
+  // Priorité absolue : vue villes / zones (ignore le mode lignes)
+  if (activeView === "cities") {
+    setCityCenter(e.latlng.lat, e.latlng.lng, "Centre de ville choisi");
     return;
   }
-  if (!drawing) {
-    const value = `${e.latlng.lat.toFixed(5)},${e.latlng.lng.toFixed(5)}`;
-    const activeView = document.querySelector(".view-panel.active")?.dataset?.view;
-    const cityCenter = document.getElementById("cityCenter");
-    const regionCenter = document.getElementById("regionCenter");
-    if (activeView === "cities" && cityCenter) {
-      cityCenter.value = value;
-      updateCityStatus();
-      L.popup()
-        .setLatLng(e.latlng)
-        .setContent("Centre de ville choisi")
-        .openOn(map);
-      return;
-    }
-    if (activeView === "regions" && regionCenter) {
-      regionCenter.value = value;
-      updateRegionStatus();
-      L.popup()
-        .setLatLng(e.latlng)
-        .setContent("Centre de zone choisi")
-        .openOn(map);
-      return;
-    }
-    if (cityCenter) cityCenter.value = value;
-    if (regionCenter) regionCenter.value = value;
+  if (activeView === "regions") {
+    setRegionCenter(e.latlng.lat, e.latlng.lng, "Centre de zone choisi");
     return;
   }
-  draftPath.push([e.latlng.lat, e.latlng.lng]);
-  routePath.value = draftPath.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(" ; ");
-  draftMarkers.push(L.circleMarker(e.latlng, { radius: 5, color: "#F4A261" }).addTo(map));
-  if (draftLine) map.removeLayer(draftLine);
-  draftLine = L.polyline(draftPath, { color: "#F4A261", weight: 4, dashArray: "6 6" }).addTo(map);
-  const saveBtn = document.getElementById("btnAddRoute");
-  if (saveBtn && draftPath.length >= 2) saveBtn.disabled = false;
+
+  if (activeView === "routes") {
+    if (streetPickMode === "start" || streetPickMode === "end") {
+      await placeStreetEndpoint(streetPickMode, e.latlng);
+      return;
+    }
+    if (drawing) {
+      draftPath.push([e.latlng.lat, e.latlng.lng]);
+      routePath.value = draftPath
+        .map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`)
+        .join(" ; ");
+      draftMarkers.push(L.circleMarker(e.latlng, { radius: 5, color: "#F4A261" }).addTo(map));
+      if (draftLine) map.removeLayer(draftLine);
+      draftLine = L.polyline(draftPath, { color: "#F4A261", weight: 4, dashArray: "6 6" }).addTo(map);
+      const saveBtn = document.getElementById("btnAddRoute");
+      if (saveBtn && draftPath.length >= 2) saveBtn.disabled = false;
+    }
+  }
 });
 
 map.on("dblclick", (e) => {

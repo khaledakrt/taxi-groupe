@@ -18,6 +18,8 @@ data class RouteStop(
 data class TaxiRoute(
     val id: String,
     val cityId: String,
+    /** Région où la ligne est visible / opérée. */
+    val regionId: String = "",
     val name: String,
     val description: String,
     /** Tracé exact du trajet (polyline). */

@@ -10,7 +10,6 @@ import com.taxigroupe.tn.data.model.Driver
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.tasks.await
 
 class DriverRepository {
@@ -56,6 +55,8 @@ class DriverRepository {
         cityId: String,
         cityName: String,
         online: Boolean,
+        regionId: String = "",
+        regionName: String = "",
         routeId: String = "",
         routeName: String = "",
         seatsAvailable: Int = 4,
@@ -73,6 +74,8 @@ class DriverRepository {
                     lng = lng,
                     cityId = cityId,
                     cityName = cityName,
+                    regionId = regionId,
+                    regionName = regionName,
                     routeId = routeId,
                     routeName = routeName,
                     online = online,
@@ -89,6 +92,8 @@ class DriverRepository {
                 "lng" to lng,
                 "cityId" to cityId,
                 "cityName" to cityName,
+                "regionId" to regionId,
+                "regionName" to regionName,
                 "routeId" to routeId,
                 "routeName" to routeName,
                 "online" to online,
@@ -115,10 +120,14 @@ class DriverRepository {
         ).await()
     }
 
-    fun observeOnlineDrivers(cityId: String, routeId: String? = null): Flow<List<Driver>> {
+    fun observeOnlineDrivers(
+        cityId: String,
+        regionId: String? = null,
+        routeId: String? = null
+    ): Flow<List<Driver>> {
         if (AppConfig.DEMO_MODE) {
             DemoDriverStore.seedIfEmpty()
-            return DemoDriverStore.observe(cityId, routeId)
+            return DemoDriverStore.observe(cityId, regionId, routeId)
         }
         return callbackFlow {
             val collection = db?.collection(COLLECTION)
@@ -141,8 +150,9 @@ class DriverRepository {
                         ?.filter { driver ->
                             val updated = driver.updatedAt?.toDate()?.time ?: 0L
                             val fresh = now - updated <= STALE_MS
+                            val regionOk = regionId.isNullOrBlank() || driver.regionId == regionId
                             val routeOk = routeId.isNullOrBlank() || driver.routeId == routeId
-                            fresh && routeOk
+                            fresh && regionOk && routeOk
                         }
                         ?: emptyList()
                     trySend(list)

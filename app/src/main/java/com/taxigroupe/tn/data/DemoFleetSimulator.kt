@@ -19,7 +19,11 @@ object DemoFleetSimulator {
     private val progress = mutableMapOf<String, Double>() // 0..1 le long du path
     private val direction = mutableMapOf<String, Int>() // +1 / -1
 
-    fun start(scope: CoroutineScope, routes: List<TaxiRoute>) {
+    fun start(
+        scope: CoroutineScope,
+        routes: List<TaxiRoute>,
+        store: CityRouteStore? = null
+    ) {
         if (job?.isActive == true) return
         DemoDriverStore.seedIfEmpty()
         val byId = routes.associateBy { it.id }
@@ -46,10 +50,13 @@ object DemoFleetSimulator {
                     direction[id] = dir
 
                     val point = pointAlong(route.path, t)
+                    val region = store?.resolveRegion(point.lat, point.lng)
                     DemoDriverStore.upsert(
                         driver.copy(
                             lat = point.lat,
                             lng = point.lng,
+                            regionId = region?.id ?: driver.regionId,
+                            regionName = region?.name ?: driver.regionName,
                             updatedAt = Timestamp.now()
                         )
                     )

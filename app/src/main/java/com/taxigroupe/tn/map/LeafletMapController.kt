@@ -9,6 +9,7 @@ import android.webkit.WebViewClient
 import com.taxigroupe.tn.AppConfig
 import com.taxigroupe.tn.data.model.City
 import com.taxigroupe.tn.data.model.Driver
+import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,13 +58,35 @@ class LeafletMapController(private val webView: WebView) {
     }
 
     fun showCity(city: City) {
+        showBounds(city.id, city.name, city.minLat, city.maxLat, city.minLng, city.maxLng)
+    }
+
+    fun showRegion(region: Region) {
+        showBounds(
+            region.id,
+            region.name,
+            region.minLat,
+            region.maxLat,
+            region.minLng,
+            region.maxLng
+        )
+    }
+
+    private fun showBounds(
+        id: String,
+        name: String,
+        minLat: Double,
+        maxLat: Double,
+        minLng: Double,
+        maxLng: Double
+    ) {
         val json = JSONObject()
-            .put("id", city.id)
-            .put("name", city.name)
-            .put("minLat", city.minLat)
-            .put("maxLat", city.maxLat)
-            .put("minLng", city.minLng)
-            .put("maxLng", city.maxLng)
+            .put("id", id)
+            .put("name", name)
+            .put("minLat", minLat)
+            .put("maxLat", maxLat)
+            .put("minLng", minLng)
+            .put("maxLng", maxLng)
         eval("TaxiMap.setCity($json);")
     }
 

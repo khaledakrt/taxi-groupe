@@ -13,11 +13,16 @@ import kotlinx.coroutines.flow.map
 object DemoDriverStore {
     private val drivers = MutableStateFlow<Map<String, Driver>>(emptyMap())
 
-    fun observe(cityId: String, routeId: String? = null): Flow<List<Driver>> =
+    fun observe(
+        cityId: String,
+        regionId: String? = null,
+        routeId: String? = null
+    ): Flow<List<Driver>> =
         drivers.asStateFlow().map { map ->
             map.values.filter { driver ->
                 driver.online &&
                     driver.cityId == cityId &&
+                    (regionId.isNullOrBlank() || driver.regionId == regionId) &&
                     (routeId.isNullOrBlank() || driver.routeId == routeId)
             }
         }
@@ -44,6 +49,8 @@ object DemoDriverStore {
                 lng = 10.2330,
                 cityId = "tunis",
                 cityName = "Tunis",
+                regionId = "tunis_lac",
+                regionName = "Lac / Charguia",
                 routeId = "tunis_lac_centre",
                 routeName = "Lac ↔ Centre-ville",
                 online = true,
@@ -58,6 +65,8 @@ object DemoDriverStore {
                 lng = 10.1815,
                 cityId = "tunis",
                 cityName = "Tunis",
+                regionId = "tunis_centre",
+                regionName = "Centre / Bab Bhar",
                 routeId = "tunis_lac_centre",
                 routeName = "Lac ↔ Centre-ville",
                 online = true,
@@ -72,6 +81,8 @@ object DemoDriverStore {
                 lng = 10.1900,
                 cityId = "tunis",
                 cityName = "Tunis",
+                regionId = "tunis_nord",
+                regionName = "Ariana / Nord",
                 routeId = "tunis_ariana_centre",
                 routeName = "Ariana ↔ Centre",
                 online = true,
@@ -86,6 +97,8 @@ object DemoDriverStore {
                 lng = 10.3000,
                 cityId = "tunis",
                 cityName = "Tunis",
+                regionId = "tunis_est",
+                regionName = "Marsa / Carthage",
                 routeId = "tunis_marsa_lac",
                 routeName = "La Marsa ↔ Lac",
                 online = true,

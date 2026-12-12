@@ -20,7 +20,7 @@ import com.taxigroupe.tn.data.CityRouteStore
 import com.taxigroupe.tn.data.DemoFleetSimulator
 import com.taxigroupe.tn.data.DriverRepository
 import com.taxigroupe.tn.data.RouteCatalog
-import com.taxigroupe.tn.data.model.City
+import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import com.taxigroupe.tn.databinding.ActivityUserMapBinding
 import com.taxigroupe.tn.map.LeafletMapController
@@ -36,7 +36,7 @@ class UserMapActivity : AppCompatActivity() {
     private lateinit var leaflet: LeafletMapController
     private val repository = DriverRepository()
     private var listenJob: Job? = null
-    private var currentCity: City? = null
+    private var currentRegion: Region? = null
     private var nearbyRoutes: List<TaxiRoute> = emptyList()
     private var selectedRouteId: String? = null
     private var userLat = 36.8065
@@ -47,7 +47,7 @@ class UserMapActivity : AppCompatActivity() {
     ) { result ->
         val granted = result[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-        if (granted || AppConfig.DEMO_MODE) resolveCityAndListen()
+        if (granted || AppConfig.DEMO_MODE) resolveRegionAndListen()
         else Toast.makeText(this, R.string.permission_denied, Toast.LENGTH_LONG).show()
     }
 
@@ -59,13 +59,13 @@ class UserMapActivity : AppCompatActivity() {
         leaflet = LeafletMapController(binding.map)
         leaflet.setup()
 
-        binding.btnRefresh.setOnClickListener { resolveCityAndListen() }
+        binding.btnRefresh.setOnClickListener { resolveRegionAndListen() }
         binding.routeSpinner.onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
             override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
                 selectedRouteId = if (position == 0) null else nearbyRoutes.getOrNull(position - 1)?.id
                 binding.routeHint.text = selectedRouteId?.let { store.getRoute(it)?.description }.orEmpty()
                 pushRoutesToMap()
-                currentCity?.let { startListening(it.id, selectedRouteId) }
+                currentRegion?.let { startListening(it, selectedRouteId) }
             }
 
             override fun onNothingSelected(parent: AdapterView<*>?) = Unit
@@ -75,9 +75,13 @@ class UserMapActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        currentCity?.let { city ->
+        currentRegion?.let { region ->
             if (AppConfig.DEMO_MODE) {
-                DemoFleetSimulator.start(lifecycleScope, store.getRoutes(city.id))
+                DemoFleetSimulator.start(
+                    lifecycleScope,
+                    store.getRoutesForRegion(region),
+                    store
+                )
             }
         }
     }
@@ -101,21 +105,21 @@ class UserMapActivity : AppCompatActivity() {
         val missing = needed.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isEmpty()) resolveCityAndListen()
+        if (missing.isEmpty()) resolveRegionAndListen()
         else permissionLauncher.launch(missing.toTypedArray())
     }
 
-    private fun resolveCityAndListen() {
+    private fun resolveRegionAndListen() {
         if (AppConfig.DEMO_MODE) {
             userLat = 36.8065
             userLng = 10.1815
-            val demoCity = store.resolveCity(userLat, userLng) ?: store.getCities().firstOrNull()
-            if (demoCity == null) {
-                binding.cityText.text = getString(R.string.unknown_city)
-                binding.routeHint.text = "Aucune ville ouverte (admin web)"
+            val demoRegion = store.resolveRegion(userLat, userLng)
+            if (demoRegion == null) {
+                binding.cityText.text = getString(R.string.unknown_region)
+                binding.routeHint.text = "Aucune région ouverte (admin web)"
                 return
             }
-            applyCity(demoCity)
+            applyRegion(demoRegion)
             return
         }
 
@@ -142,36 +146,46 @@ class UserMapActivity : AppCompatActivity() {
                 }
                 userLat = location.latitude
                 userLng = location.longitude
-                val city = store.resolveCity(userLat, userLng)
-                if (city == null) {
-                    binding.cityText.text = getString(R.string.unknown_city)
+                val region = store.resolveRegion(userLat, userLng)
+                if (region == null) {
+                    binding.cityText.text = getString(R.string.unknown_region)
                     binding.countText.text = getString(R.string.taxis_count, 0)
-                    binding.routeHint.text = getString(R.string.city_not_supported)
+                    binding.routeHint.text = getString(R.string.region_not_supported)
                     nearbyRoutes = emptyList()
                     setupRouteSpinner()
                     return@launch
                 }
-                applyCity(city)
+                applyRegion(region)
             } catch (e: Exception) {
                 Toast.makeText(this@UserMapActivity, e.message ?: "Erreur", Toast.LENGTH_LONG).show()
             }
         }
     }
 
-    private fun applyCity(city: City) {
-        currentCity = city
-        binding.cityText.text = getString(R.string.current_city, city.name)
-        nearbyRoutes = store.nearbyRoutes(city.id, userLat, userLng).map { it.first }
-        if (nearbyRoutes.isEmpty()) nearbyRoutes = store.getRoutes(city.id)
+    private fun applyRegion(region: Region) {
+        currentRegion = region
+        val cityName = store.getCities().firstOrNull { it.id == region.cityId }?.name ?: region.cityId
+        binding.cityText.text = getString(R.string.current_region, cityName, region.name)
+        nearbyRoutes = store.nearbyRoutes(
+            cityId = region.cityId,
+            userLat = userLat,
+            userLng = userLng,
+            regionId = region.id
+        ).map { it.first }
+        if (nearbyRoutes.isEmpty()) nearbyRoutes = store.getRoutesForRegion(region)
         setupRouteSpinner()
         leaflet.whenReady {
-            leaflet.showCity(city)
+            leaflet.showRegion(region)
             leaflet.showUser(userLat, userLng)
             pushRoutesToMap()
         }
-        startListening(city.id, selectedRouteId)
+        startListening(region, selectedRouteId)
         if (AppConfig.DEMO_MODE) {
-            DemoFleetSimulator.start(lifecycleScope, store.getRoutes(city.id))
+            DemoFleetSimulator.start(
+                lifecycleScope,
+                store.getRoutesForRegion(region),
+                store
+            )
         }
     }
 
@@ -199,10 +213,14 @@ class UserMapActivity : AppCompatActivity() {
         }
     }
 
-    private fun startListening(cityId: String, routeId: String?) {
+    private fun startListening(region: Region, routeId: String?) {
         listenJob?.cancel()
         listenJob = lifecycleScope.launch {
-            repository.observeOnlineDrivers(cityId, routeId).collect { drivers ->
+            repository.observeOnlineDrivers(
+                cityId = region.cityId,
+                regionId = region.id,
+                routeId = routeId
+            ).collect { drivers ->
                 binding.countText.text = getString(R.string.taxis_count, drivers.size)
                 leaflet.showTaxis(drivers)
             }

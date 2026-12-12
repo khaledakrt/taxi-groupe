@@ -26,7 +26,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
- * Partage la position GPS du chauffeur sur sa ligne fixe.
+ * Partage la position GPS du chauffeur sur sa ligne fixe (filtrée par région).
  */
 class DriverLocationService : Service() {
 
@@ -41,6 +41,8 @@ class DriverLocationService : Service() {
     private var routeName: String = ""
     private var forcedCityId: String = ""
     private var forcedCityName: String = ""
+    private var forcedRegionId: String = ""
+    private var forcedRegionName: String = ""
 
     private val callback = object : LocationCallback() {
         override fun onLocationResult(result: LocationResult) {
@@ -56,8 +58,11 @@ class DriverLocationService : Service() {
             lastLng = lng
 
             val city = store.resolveCity(lat, lng)
+            val region = store.resolveRegion(lat, lng)
             val cityId = forcedCityId.ifBlank { city?.id ?: "unknown" }
             val cityName = forcedCityName.ifBlank { city?.name ?: "Hors zone" }
+            val regionId = forcedRegionId.ifBlank { region?.id.orEmpty() }
+            val regionName = forcedRegionName.ifBlank { region?.name.orEmpty() }
             scope.launch {
                 repository.publishLocation(
                     lat = lat,
@@ -65,6 +70,8 @@ class DriverLocationService : Service() {
                     cityId = cityId,
                     cityName = cityName,
                     online = true,
+                    regionId = regionId,
+                    regionName = regionName,
                     routeId = routeId,
                     routeName = routeName
                 )
@@ -84,6 +91,8 @@ class DriverLocationService : Service() {
                 routeName = intent?.getStringExtra(EXTRA_ROUTE_NAME).orEmpty()
                 forcedCityId = intent?.getStringExtra(EXTRA_CITY_ID).orEmpty()
                 forcedCityName = intent?.getStringExtra(EXTRA_CITY_NAME).orEmpty()
+                forcedRegionId = intent?.getStringExtra(EXTRA_REGION_ID).orEmpty()
+                forcedRegionName = intent?.getStringExtra(EXTRA_REGION_NAME).orEmpty()
                 startSharing()
             }
         }
@@ -132,10 +141,11 @@ class DriverLocationService : Service() {
             Intent(this, DriverLocationService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
-        val text = if (routeName.isNotBlank()) {
-            "Ligne : $routeName"
-        } else {
-            getString(R.string.location_notification_text)
+        val text = when {
+            routeName.isNotBlank() && forcedRegionName.isNotBlank() ->
+                "$forcedRegionName · $routeName"
+            routeName.isNotBlank() -> "Ligne : $routeName"
+            else -> getString(R.string.location_notification_text)
         }
         return NotificationCompat.Builder(this, TaxiGroupeApp.CHANNEL_LOCATION)
             .setContentTitle(getString(R.string.location_notification_title))
@@ -161,6 +171,8 @@ class DriverLocationService : Service() {
         const val EXTRA_ROUTE_NAME = "route_name"
         const val EXTRA_CITY_ID = "city_id"
         const val EXTRA_CITY_NAME = "city_name"
+        const val EXTRA_REGION_ID = "region_id"
+        const val EXTRA_REGION_NAME = "region_name"
         private const val NOTIFICATION_ID = 1001
         private const val INTERVAL_MS = 8_000L
         private const val MIN_DISTANCE_METERS = 25f

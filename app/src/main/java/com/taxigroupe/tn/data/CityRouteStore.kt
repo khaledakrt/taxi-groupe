@@ -3,15 +3,15 @@ package com.taxigroupe.tn.data
 import android.content.Context
 import com.taxigroupe.tn.data.model.City
 import com.taxigroupe.tn.data.model.LatLngPoint
+import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.RouteStop
 import com.taxigroupe.tn.data.model.TaxiRoute
 import org.json.JSONArray
 import org.json.JSONObject
 
 /**
- * Source dynamique des villes ouvertes + lignes.
- * L'admin peut ajouter des villes/lignes au fil du temps.
- * Persistance locale (SharedPreferences) — prête à migrer vers Firestore.
+ * Source dynamique des villes / régions / lignes.
+ * L'usager ne voit que sa région GPS (carte + taxis + lignes).
  */
 class CityRouteStore private constructor(context: Context) {
 
@@ -19,7 +19,6 @@ class CityRouteStore private constructor(context: Context) {
     private val prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     init {
-        // v2 : charge catalog.json (export admin web)
         if (prefs.getInt(KEY_VERSION, 0) < STORE_VERSION || !prefs.contains(KEY_CITIES)) {
             seedFromCatalogAsset()
             prefs.edit().putInt(KEY_VERSION, STORE_VERSION).apply()
@@ -33,14 +32,7 @@ class CityRouteStore private constructor(context: Context) {
             val o = arr.getJSONObject(i)
             val enabled = o.optBoolean("enabled", true)
             if (onlyEnabled && !enabled) continue
-            list += City(
-                id = o.getString("id"),
-                name = o.getString("name"),
-                minLat = o.getDouble("minLat"),
-                maxLat = o.getDouble("maxLat"),
-                minLng = o.getDouble("minLng"),
-                maxLng = o.getDouble("maxLng")
-            )
+            list += parseCity(o)
         }
         return list
     }
@@ -50,23 +42,49 @@ class CityRouteStore private constructor(context: Context) {
         val list = mutableListOf<CityRecord>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
-            list += CityRecord(
-                city = City(
-                    id = o.getString("id"),
-                    name = o.getString("name"),
-                    minLat = o.getDouble("minLat"),
-                    maxLat = o.getDouble("maxLat"),
-                    minLng = o.getDouble("minLng"),
-                    maxLng = o.getDouble("maxLng")
-                ),
-                enabled = o.optBoolean("enabled", true)
-            )
+            list += CityRecord(city = parseCity(o), enabled = o.optBoolean("enabled", true))
         }
         return list
     }
 
     fun resolveCity(lat: Double, lng: Double): City? =
         getCities(onlyEnabled = true).firstOrNull { it.contains(lat, lng) }
+
+    fun getRegions(cityId: String? = null, onlyEnabled: Boolean = true): List<Region> {
+        val arr = JSONArray(prefs.getString(KEY_REGIONS, "[]"))
+        val list = mutableListOf<Region>()
+        for (i in 0 until arr.length()) {
+            val o = arr.getJSONObject(i)
+            val enabled = o.optBoolean("enabled", true)
+            if (onlyEnabled && !enabled) continue
+            val region = parseRegion(o)
+            if (cityId != null && region.cityId != cityId) continue
+            list += region
+        }
+        return list
+    }
+
+    fun getRegion(id: String): Region? =
+        getRegions(onlyEnabled = false).firstOrNull { it.id == id }
+
+    /** Région GPS : d'abord les régions, sinon fallback ville entière si aucune région définie. */
+    fun resolveRegion(lat: Double, lng: Double): Region? {
+        val hit = getRegions(onlyEnabled = true).firstOrNull { it.contains(lat, lng) }
+        if (hit != null) return hit
+        val city = resolveCity(lat, lng) ?: return null
+        val regions = getRegions(cityId = city.id, onlyEnabled = true)
+        if (regions.isNotEmpty()) return null
+        return Region(
+            id = city.id,
+            cityId = city.id,
+            name = city.name,
+            minLat = city.minLat,
+            maxLat = city.maxLat,
+            minLng = city.minLng,
+            maxLng = city.maxLng,
+            enabled = true
+        )
+    }
 
     fun getRoutes(cityId: String): List<TaxiRoute> {
         val arr = JSONArray(prefs.getString(KEY_ROUTES, "[]"))
@@ -77,6 +95,16 @@ class CityRouteStore private constructor(context: Context) {
             list += parseRoute(o)
         }
         return list
+    }
+
+    /** Lignes de la région (regionId) + lignes dont le tracé traverse la région. */
+    fun getRoutesForRegion(region: Region): List<TaxiRoute> {
+        return getAllRoutes()
+            .filter { it.cityId == region.cityId }
+            .filter { route ->
+                route.regionId == region.id ||
+                    route.path.any { region.contains(it.lat, it.lng) }
+            }
     }
 
     fun getAllRoutes(): List<TaxiRoute> {
@@ -95,9 +123,12 @@ class CityRouteStore private constructor(context: Context) {
         cityId: String,
         userLat: Double,
         userLng: Double,
-        maxDistanceMeters: Float = 8_000f
+        maxDistanceMeters: Float = 8_000f,
+        regionId: String? = null
     ): List<Pair<TaxiRoute, Float>> {
-        return getRoutes(cityId).mapNotNull { route ->
+        val region = regionId?.let { getRegion(it) }
+        val base = if (region != null) getRoutesForRegion(region) else getRoutes(cityId)
+        return base.mapNotNull { route ->
             val dist = RouteCatalog.minDistanceToPath(userLat, userLng, route.path)
             if (dist <= maxDistanceMeters) route to dist else null
         }.sortedBy { it.second }
@@ -129,6 +160,17 @@ class CityRouteStore private constructor(context: Context) {
                 .put("enabled", enabled)
         )
         prefs.edit().putString(KEY_CITIES, arr.toString()).apply()
+    }
+
+    fun addRegion(region: Region) {
+        val arr = JSONArray(prefs.getString(KEY_REGIONS, "[]"))
+        for (i in 0 until arr.length()) {
+            if (arr.getJSONObject(i).getString("id") == region.id) {
+                throw IllegalArgumentException("Région déjà existante: ${region.id}")
+            }
+        }
+        arr.put(regionToJson(region))
+        prefs.edit().putString(KEY_REGIONS, arr.toString()).apply()
     }
 
     fun setCityEnabled(cityId: String, enabled: Boolean) {
@@ -169,9 +211,14 @@ class CityRouteStore private constructor(context: Context) {
             val root = JSONObject(raw)
             val citiesIn = root.getJSONArray("cities")
             val routesIn = root.getJSONArray("routes")
+            val regionsIn = root.optJSONArray("regions") ?: JSONArray()
             val cities = JSONArray()
             for (i in 0 until citiesIn.length()) {
                 cities.put(citiesIn.getJSONObject(i))
+            }
+            val regions = JSONArray()
+            for (i in 0 until regionsIn.length()) {
+                regions.put(regionsIn.getJSONObject(i))
             }
             val routes = JSONArray()
             for (i in 0 until routesIn.length()) {
@@ -179,6 +226,7 @@ class CityRouteStore private constructor(context: Context) {
             }
             prefs.edit()
                 .putString(KEY_CITIES, cities.toString())
+                .putString(KEY_REGIONS, regions.toString())
                 .putString(KEY_ROUTES, routes.toString())
                 .apply()
         } catch (_: Exception) {
@@ -192,16 +240,26 @@ class CityRouteStore private constructor(context: Context) {
                     .put("maxLng", 10.34)
                     .put("enabled", true)
             )
+            val regions = JSONArray()
+            fallbackRegions().forEach { regions.put(regionToJson(it)) }
             val routes = JSONArray()
             RouteCatalog.all.filter { it.cityId == "tunis" }.forEach {
                 routes.put(routeToJson(it))
             }
             prefs.edit()
                 .putString(KEY_CITIES, cities.toString())
+                .putString(KEY_REGIONS, regions.toString())
                 .putString(KEY_ROUTES, routes.toString())
                 .apply()
         }
     }
+
+    private fun fallbackRegions(): List<Region> = listOf(
+        Region("tunis_centre", "tunis", "Centre / Bab Bhar", 36.79, 36.825, 10.15, 10.205),
+        Region("tunis_lac", "tunis", "Lac / Charguia", 36.82, 36.86, 10.20, 10.27),
+        Region("tunis_nord", "tunis", "Ariana / Nord", 36.825, 36.88, 10.17, 10.22),
+        Region("tunis_est", "tunis", "Marsa / Carthage", 36.84, 36.90, 10.26, 10.34)
+    )
 
     /** Accepte path: [[lat,lng],...] (admin web) ou [{lat,lng},...] */
     private fun normalizeRouteJson(o: JSONObject): JSONObject {
@@ -220,11 +278,42 @@ class CityRouteStore private constructor(context: Context) {
         return JSONObject()
             .put("id", o.getString("id"))
             .put("cityId", o.getString("cityId"))
+            .put("regionId", o.optString("regionId", ""))
             .put("name", o.getString("name"))
             .put("description", o.optString("description"))
             .put("path", pathOut)
             .put("stops", o.optJSONArray("stops") ?: JSONArray())
     }
+
+    private fun parseCity(o: JSONObject): City = City(
+        id = o.getString("id"),
+        name = o.getString("name"),
+        minLat = o.getDouble("minLat"),
+        maxLat = o.getDouble("maxLat"),
+        minLng = o.getDouble("minLng"),
+        maxLng = o.getDouble("maxLng")
+    )
+
+    private fun parseRegion(o: JSONObject): Region = Region(
+        id = o.getString("id"),
+        cityId = o.getString("cityId"),
+        name = o.getString("name"),
+        minLat = o.getDouble("minLat"),
+        maxLat = o.getDouble("maxLat"),
+        minLng = o.getDouble("minLng"),
+        maxLng = o.getDouble("maxLng"),
+        enabled = o.optBoolean("enabled", true)
+    )
+
+    private fun regionToJson(region: Region): JSONObject = JSONObject()
+        .put("id", region.id)
+        .put("cityId", region.cityId)
+        .put("name", region.name)
+        .put("minLat", region.minLat)
+        .put("maxLat", region.maxLat)
+        .put("minLng", region.minLng)
+        .put("maxLng", region.maxLng)
+        .put("enabled", region.enabled)
 
     private fun parseRoute(o: JSONObject): TaxiRoute {
         val pathArr = o.getJSONArray("path")
@@ -247,6 +336,7 @@ class CityRouteStore private constructor(context: Context) {
         return TaxiRoute(
             id = o.getString("id"),
             cityId = o.getString("cityId"),
+            regionId = o.optString("regionId", ""),
             name = o.getString("name"),
             description = o.optString("description"),
             path = path,
@@ -271,6 +361,7 @@ class CityRouteStore private constructor(context: Context) {
         return JSONObject()
             .put("id", route.id)
             .put("cityId", route.cityId)
+            .put("regionId", route.regionId)
             .put("name", route.name)
             .put("description", route.description)
             .put("path", path)
@@ -282,9 +373,10 @@ class CityRouteStore private constructor(context: Context) {
     companion object {
         private const val PREFS = "city_route_store"
         private const val KEY_CITIES = "cities"
+        private const val KEY_REGIONS = "regions"
         private const val KEY_ROUTES = "routes"
         private const val KEY_VERSION = "version"
-        private const val STORE_VERSION = 3
+        private const val STORE_VERSION = 4
 
         @Volatile
         private var instance: CityRouteStore? = null

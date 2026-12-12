@@ -4,14 +4,29 @@ server {
     server_name _;
 
     root /var/www/taxi-groupe;
-    index download.html index.html;
 
-    location / {
-        try_files $uri $uri/ =404;
+    # Accueil public = page téléchargement APK
+    location = / {
+        return 302 /download.html;
+    }
+
+    location = /download.html {
+        try_files $uri =404;
     }
 
     location = /taxi-groupe.apk {
         default_type application/vnd.android.package-archive;
         add_header Content-Disposition 'attachment; filename="taxi-groupe.apk"';
+    }
+
+    location = /styles.css {
+        try_files $uri =404;
+    }
+
+    # Admin protégé
+    location / {
+        auth_basic "Taxi Groupe Admin";
+        auth_basic_user_file /etc/nginx/.htpasswd-taxi-admin;
+        try_files $uri $uri/ =404;
     }
 }

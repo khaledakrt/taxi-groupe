@@ -8,6 +8,15 @@
       "minLng": 10.05,
       "maxLng": 10.34,
       "enabled": true
+    },
+    {
+      "id": "ben_arous",
+      "name": "Ben Arous",
+      "minLat": 36.68,
+      "maxLat": 36.78,
+      "minLng": 10.15,
+      "maxLng": 10.3,
+      "enabled": true
     }
   ],
   "routes": [
@@ -605,7 +614,8 @@
           36.800766,
           10.175761
         ]
-      ]
+      ],
+      "regionId": "tunis_lac"
     },
     {
       "id": "tunis_ariana_centre",
@@ -1161,7 +1171,8 @@
           36.806522,
           10.181616
         ]
-      ]
+      ],
+      "regionId": "tunis_nord"
     },
     {
       "id": "tunis_marsa_lac",
@@ -1805,7 +1816,60 @@
           36.839015,
           10.238046
         ]
-      ]
+      ],
+      "regionId": "tunis_est"
+    }
+  ],
+  "regions": [
+    {
+      "id": "tunis_centre",
+      "cityId": "tunis",
+      "name": "Centre / Bab Bhar",
+      "minLat": 36.79,
+      "maxLat": 36.825,
+      "minLng": 10.15,
+      "maxLng": 10.205,
+      "enabled": true
+    },
+    {
+      "id": "tunis_lac",
+      "cityId": "tunis",
+      "name": "Lac / Charguia",
+      "minLat": 36.82,
+      "maxLat": 36.86,
+      "minLng": 10.2,
+      "maxLng": 10.27,
+      "enabled": true
+    },
+    {
+      "id": "tunis_nord",
+      "cityId": "tunis",
+      "name": "Ariana / Nord",
+      "minLat": 36.825,
+      "maxLat": 36.88,
+      "minLng": 10.17,
+      "maxLng": 10.22,
+      "enabled": true
+    },
+    {
+      "id": "tunis_est",
+      "cityId": "tunis",
+      "name": "Marsa / Carthage",
+      "minLat": 36.84,
+      "maxLat": 36.9,
+      "minLng": 10.26,
+      "maxLng": 10.34,
+      "enabled": true
+    },
+    {
+      "id": "ben_arous_centre",
+      "cityId": "ben_arous",
+      "name": "Ben Arous Centre",
+      "minLat": 36.72,
+      "maxLat": 36.78,
+      "minLng": 10.18,
+      "maxLng": 10.28,
+      "enabled": true
     }
   ]
 }

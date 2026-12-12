@@ -17,6 +17,7 @@ import com.taxigroupe.tn.AppConfig
 import com.taxigroupe.tn.R
 import com.taxigroupe.tn.data.CityRouteStore
 import com.taxigroupe.tn.data.DriverRepository
+import com.taxigroupe.tn.data.model.Region
 import com.taxigroupe.tn.data.model.TaxiRoute
 import com.taxigroupe.tn.databinding.ActivityDriverMapBinding
 import com.taxigroupe.tn.location.DriverLocationService
@@ -30,9 +31,12 @@ class DriverMapActivity : AppCompatActivity() {
     private lateinit var leaflet: LeafletMapController
     private val repository = DriverRepository()
     private var online = false
-    private var cityRoutes: List<TaxiRoute> = emptyList()
+    private var regionRoutes: List<TaxiRoute> = emptyList()
     private var cityId: String = "tunis"
     private var cityName: String = "Tunis"
+    private var regionId: String = ""
+    private var regionName: String = ""
+    private var currentRegion: Region? = null
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -41,11 +45,11 @@ class DriverMapActivity : AppCompatActivity() {
             result[Manifest.permission.ACCESS_COARSE_LOCATION] == true
         if (granted) {
             if (online) startLocationService()
-            resolveCityRoutes()
+            resolveRegionRoutes()
         } else {
             Toast.makeText(this, R.string.permission_denied, Toast.LENGTH_LONG).show()
             setOnlineUi(false)
-            if (AppConfig.DEMO_MODE) loadDemoCityRoutes()
+            if (AppConfig.DEMO_MODE) loadDemoRegionRoutes()
         }
     }
 
@@ -63,29 +67,21 @@ class DriverMapActivity : AppCompatActivity() {
         ensurePermissions()
     }
 
-    private fun loadDemoCityRoutes() {
-        val city = store.getCities().firstOrNull { it.id == "tunis" }
-            ?: store.getCities().firstOrNull()
-        if (city == null) {
-            binding.cityText.text = getString(R.string.unknown_city)
-            cityRoutes = emptyList()
+    private fun loadDemoRegionRoutes() {
+        val region = store.resolveRegion(36.8065, 10.1815)
+            ?: store.getRegions().firstOrNull()
+        if (region == null) {
+            binding.cityText.text = getString(R.string.unknown_region)
+            regionRoutes = emptyList()
             setupRouteSpinner()
             return
         }
-        cityId = city.id
-        cityName = city.name
-        cityRoutes = store.getRoutes(city.id)
-        binding.cityText.text = getString(R.string.current_city, city.name)
-        leaflet.whenReady {
-            leaflet.showCity(city)
-            setupRouteSpinner()
-            drawSelectedRoute()
-        }
+        applyRegion(region)
     }
 
-    private fun resolveCityRoutes() {
+    private fun resolveRegionRoutes() {
         if (AppConfig.DEMO_MODE) {
-            loadDemoCityRoutes()
+            loadDemoRegionRoutes()
             return
         }
         if (!hasLocationPermission()) return
@@ -94,32 +90,39 @@ class DriverMapActivity : AppCompatActivity() {
             fused.lastLocation.addOnSuccessListener { location ->
                 val lat = location?.latitude ?: 36.8065
                 val lng = location?.longitude ?: 10.1815
-                val city = store.resolveCity(lat, lng)
-                if (city == null) {
-                    binding.cityText.text = getString(R.string.unknown_city)
-                    cityRoutes = emptyList()
+                val region = store.resolveRegion(lat, lng)
+                if (region == null) {
+                    binding.cityText.text = getString(R.string.unknown_region)
+                    regionRoutes = emptyList()
                     setupRouteSpinner()
                     return@addOnSuccessListener
                 }
-                cityId = city.id
-                cityName = city.name
-                cityRoutes = store.getRoutes(city.id)
-                binding.cityText.text = getString(R.string.current_city, city.name)
-                leaflet.whenReady {
-                    leaflet.showCity(city)
-                    setupRouteSpinner()
-                    drawSelectedRoute()
-                }
+                applyRegion(region)
             }
         } catch (_: SecurityException) {
         }
     }
 
+    private fun applyRegion(region: Region) {
+        currentRegion = region
+        cityId = region.cityId
+        cityName = store.getCities().firstOrNull { it.id == region.cityId }?.name ?: region.cityId
+        regionId = region.id
+        regionName = region.name
+        regionRoutes = store.getRoutesForRegion(region)
+        binding.cityText.text = getString(R.string.current_region, cityName, region.name)
+        leaflet.whenReady {
+            leaflet.showRegion(region)
+            setupRouteSpinner()
+            drawSelectedRoute()
+        }
+    }
+
     private fun setupRouteSpinner() {
-        val labels = if (cityRoutes.isEmpty()) {
+        val labels = if (regionRoutes.isEmpty()) {
             listOf(getString(R.string.no_routes_nearby))
         } else {
-            cityRoutes.map { it.name }
+            regionRoutes.map { it.name }
         }
         binding.routeSpinner.adapter = ArrayAdapter(
             this,
@@ -143,7 +146,7 @@ class DriverMapActivity : AppCompatActivity() {
     }
 
     private fun selectedRoute(): TaxiRoute? =
-        cityRoutes.getOrNull(binding.routeSpinner.selectedItemPosition)
+        regionRoutes.getOrNull(binding.routeSpinner.selectedItemPosition)
 
     private fun drawSelectedRoute() {
         val route = selectedRoute() ?: return
@@ -196,6 +199,9 @@ class DriverMapActivity : AppCompatActivity() {
 
     private fun startLocationService() {
         val route = selectedRoute() ?: return
+        val routeRegion = store.getRegion(route.regionId) ?: currentRegion
+        val publishRegionId = routeRegion?.id ?: regionId
+        val publishRegionName = routeRegion?.name ?: regionName
         ContextCompat.startForegroundService(
             this,
             Intent(this, DriverLocationService::class.java).apply {
@@ -203,6 +209,8 @@ class DriverMapActivity : AppCompatActivity() {
                 putExtra(DriverLocationService.EXTRA_ROUTE_NAME, route.name)
                 putExtra(DriverLocationService.EXTRA_CITY_ID, cityId)
                 putExtra(DriverLocationService.EXTRA_CITY_NAME, cityName)
+                putExtra(DriverLocationService.EXTRA_REGION_ID, publishRegionId)
+                putExtra(DriverLocationService.EXTRA_REGION_NAME, publishRegionName)
             }
         )
         if (AppConfig.DEMO_MODE) {
@@ -214,6 +222,8 @@ class DriverMapActivity : AppCompatActivity() {
                     cityId = cityId,
                     cityName = cityName,
                     online = true,
+                    regionId = publishRegionId,
+                    regionName = publishRegionName,
                     routeId = route.id,
                     routeName = route.name
                 )
@@ -232,7 +242,7 @@ class DriverMapActivity : AppCompatActivity() {
         val missing = needed.filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
-        if (missing.isEmpty()) resolveCityRoutes()
+        if (missing.isEmpty()) resolveRegionRoutes()
         else permissionLauncher.launch(missing.toTypedArray())
     }
 

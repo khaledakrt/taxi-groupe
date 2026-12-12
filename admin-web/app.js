@@ -1,6 +1,6 @@
-const STORAGE_KEY = "taxi_groupe_admin_catalog_v2";
+const STORAGE_KEY = "taxi_groupe_admin_catalog_v3";
 
-let catalog = { cities: [], routes: [] };
+let catalog = { cities: [], regions: [], routes: [] };
 let drawing = false;
 let draftPath = [];
 let draftLine = null;
@@ -14,8 +14,11 @@ L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
 }).addTo(map);
 
 const citiesList = document.getElementById("citiesList");
+const regionsList = document.getElementById("regionsList");
 const routesList = document.getElementById("routesList");
 const routeCity = document.getElementById("routeCity");
+const routeRegion = document.getElementById("routeRegion");
+const regionCity = document.getElementById("regionCity");
 const routePath = document.getElementById("routePath");
 
 function loadCatalogFromStorage() {
@@ -28,13 +31,21 @@ function loadCatalogFromStorage() {
   }
 }
 
+function normalizeCatalog(data) {
+  return {
+    cities: Array.isArray(data?.cities) ? data.cities : [],
+    regions: Array.isArray(data?.regions) ? data.regions : [],
+    routes: Array.isArray(data?.routes) ? data.routes : []
+  };
+}
+
 async function initCatalog() {
   const stored = loadCatalogFromStorage();
   if (stored?.cities?.length) {
-    catalog = stored;
+    catalog = normalizeCatalog(stored);
   } else {
     const res = await fetch("default_catalog.json");
-    catalog = await res.json();
+    catalog = normalizeCatalog(await res.json());
     localStorage.setItem(STORAGE_KEY, JSON.stringify(catalog));
   }
   render();
@@ -45,42 +56,82 @@ function saveCatalog() {
   render();
 }
 
+function fillCitySelects() {
+  const options = catalog.cities
+    .map((c) => `<option value="${c.id}">${c.name}</option>`)
+    .join("");
+  routeCity.innerHTML = options;
+  regionCity.innerHTML = options;
+}
+
+function fillRegionSelect() {
+  const cityId = routeCity.value || catalog.cities[0]?.id;
+  const regions = catalog.regions.filter((r) => r.cityId === cityId);
+  routeRegion.innerHTML =
+    regions.map((r) => `<option value="${r.id}">${r.name}</option>`).join("") ||
+    `<option value="">(aucune région)</option>`;
+}
+
 function render() {
-  citiesList.innerHTML = catalog.cities
-    .map(
-      (c) => `
+  fillCitySelects();
+  fillRegionSelect();
+
+  citiesList.innerHTML =
+    catalog.cities
+      .map(
+        (c) => `
       <div class="card">
         <strong>${c.name} (${c.id})</strong>
         <div class="meta">${c.enabled ? "OUVERTE" : "fermée"} · ${
-        catalog.routes.filter((r) => r.cityId === c.id).length
-      } ligne(s)</div>
+          catalog.regions.filter((r) => r.cityId === c.id).length
+        } région(s) · ${
+          catalog.routes.filter((r) => r.cityId === c.id).length
+        } ligne(s)</div>
         <div class="actions">
           <button type="button" data-focus="${c.id}">Voir</button>
           <button type="button" class="danger" data-del-city="${c.id}">Supprimer</button>
         </div>
       </div>`
-    )
-    .join("") || `<div class="meta">Aucune ville</div>`;
-
-  routeCity.innerHTML = catalog.cities
-    .map((c) => `<option value="${c.id}">${c.name}</option>`)
-    .join("");
+      )
+      .join("") || `<div class="meta">Aucune ville</div>`;
 
   const selectedCity = routeCity.value || catalog.cities[0]?.id;
-  const routes = catalog.routes.filter((r) => r.cityId === selectedCity);
-  routesList.innerHTML =
-    routes
+  const regions = catalog.regions.filter((r) => r.cityId === selectedCity);
+  regionsList.innerHTML =
+    regions
       .map(
         (r) => `
       <div class="card">
         <strong>${r.name}</strong>
-        <div class="meta">${r.path.length} points · ${r.description || ""}</div>
+        <div class="meta">${r.id} · ${
+          catalog.routes.filter((x) => x.regionId === r.id).length
+        } ligne(s)</div>
+        <div class="actions">
+          <button type="button" data-focus-region="${r.id}">Voir</button>
+          <button type="button" class="danger" data-del-region="${r.id}">Supprimer</button>
+        </div>
+      </div>`
+      )
+      .join("") || `<div class="meta">Pas encore de région</div>`;
+
+  const routes = catalog.routes.filter((r) => r.cityId === selectedCity);
+  routesList.innerHTML =
+    routes
+      .map((r) => {
+        const regionName =
+          catalog.regions.find((x) => x.id === r.regionId)?.name || r.regionId || "—";
+        return `
+      <div class="card">
+        <strong>${r.name}</strong>
+        <div class="meta">${regionName} · ${r.path.length} points · ${
+          r.description || ""
+        }</div>
         <div class="actions">
           <button type="button" data-focus-route="${r.id}">Voir</button>
           <button type="button" class="danger" data-del-route="${r.id}">Supprimer</button>
         </div>
-      </div>`
-      )
+      </div>`;
+      })
       .join("") || `<div class="meta">Pas encore de ligne</div>`;
 
   drawRoutesOnMap();
@@ -107,6 +158,20 @@ function drawRoutesOnMap() {
       dashArray: "4 4",
       fillOpacity: 0.03
     }).bindPopup(c.name);
+    rect.addTo(map);
+    routeLayers.push(rect);
+  });
+  catalog.regions.forEach((r) => {
+    const bounds = [
+      [r.minLat, r.minLng],
+      [r.maxLat, r.maxLng]
+    ];
+    const rect = L.rectangle(bounds, {
+      color: "#E76F51",
+      weight: 2,
+      dashArray: "2 4",
+      fillOpacity: 0.06
+    }).bindPopup(`Région : ${r.name}`);
     rect.addTo(map);
     routeLayers.push(rect);
   });
@@ -176,6 +241,40 @@ document.getElementById("btnAddCity").onclick = () => {
   document.getElementById("cityCenter").value = "";
 };
 
+document.getElementById("btnAddRegion").onclick = () => {
+  const cityId = regionCity.value;
+  const id = document.getElementById("regionId").value.trim().toLowerCase().replace(/\s+/g, "_");
+  const name = document.getElementById("regionName").value.trim();
+  const center = parseCenter(document.getElementById("regionCenter").value.trim());
+  const delta = Number(document.getElementById("regionDelta").value) || 0.04;
+  if (!cityId || !id || !name || !center) {
+    alert("Ville, id, nom et centre requis");
+    return;
+  }
+  if (catalog.regions.some((r) => r.id === id)) {
+    alert("Région déjà existante");
+    return;
+  }
+  catalog.regions.push({
+    id,
+    cityId,
+    name,
+    minLat: center.lat - delta,
+    maxLat: center.lat + delta,
+    minLng: center.lng - delta,
+    maxLng: center.lng + delta,
+    enabled: true
+  });
+  saveCatalog();
+  map.fitBounds([
+    [center.lat - delta, center.lng - delta],
+    [center.lat + delta, center.lng + delta]
+  ]);
+  document.getElementById("regionId").value = "";
+  document.getElementById("regionName").value = "";
+  document.getElementById("regionCenter").value = "";
+};
+
 document.getElementById("btnStartPath").onclick = () => {
   drawing = true;
   clearDraft();
@@ -189,6 +288,7 @@ document.getElementById("btnClearPath").onclick = () => {
 
 document.getElementById("btnAddRoute").onclick = async () => {
   const cityId = routeCity.value;
+  const regionId = routeRegion.value || "";
   const name = document.getElementById("routeName").value.trim();
   const description = document.getElementById("routeDesc").value.trim();
   const waypoints = parsePath(routePath.value);
@@ -204,6 +304,7 @@ document.getElementById("btnAddRoute").onclick = async () => {
     catalog.routes.push({
       id: `${cityId}_${Date.now() % 100000}`,
       cityId,
+      regionId,
       name,
       description: (description || name) + " (suivi rues)",
       path
@@ -234,7 +335,6 @@ async function snapToRoads(waypoints) {
     throw new Error(data.message || data.code || "itinéraire introuvable");
   }
   const all = data.routes[0].geometry.coordinates.map(([lng, lat]) => [lat, lng]);
-  // densite raisonnable pour l'app mobile
   const step = Math.max(1, Math.floor(all.length / 120));
   const out = [];
   for (let i = 0; i < all.length; i += step) out.push(all[i]);
@@ -263,7 +363,7 @@ document.getElementById("fileImport").onchange = async (e) => {
     if (!Array.isArray(data.cities) || !Array.isArray(data.routes)) {
       throw new Error("Format invalide");
     }
-    catalog = data;
+    catalog = normalizeCatalog(data);
     saveCatalog();
   } catch (err) {
     alert(err.message || "Import impossible");
@@ -281,12 +381,38 @@ citiesList.addEventListener("click", (e) => {
         [c.maxLat, c.maxLng]
       ]);
       routeCity.value = c.id;
+      regionCity.value = c.id;
       render();
     }
   }
-  if (del && confirm("Supprimer cette ville et ses lignes ?")) {
+  if (del && confirm("Supprimer cette ville, ses régions et ses lignes ?")) {
     catalog.cities = catalog.cities.filter((c) => c.id !== del);
+    catalog.regions = catalog.regions.filter((r) => r.cityId !== del);
     catalog.routes = catalog.routes.filter((r) => r.cityId !== del);
+    saveCatalog();
+  }
+});
+
+regionsList.addEventListener("click", (e) => {
+  const focus = e.target.getAttribute("data-focus-region");
+  const del = e.target.getAttribute("data-del-region");
+  if (focus) {
+    const r = catalog.regions.find((x) => x.id === focus);
+    if (r) {
+      map.fitBounds([
+        [r.minLat, r.minLng],
+        [r.maxLat, r.maxLng]
+      ]);
+      routeCity.value = r.cityId;
+      routeRegion.value = r.id;
+      render();
+    }
+  }
+  if (del && confirm("Supprimer cette région ?")) {
+    catalog.regions = catalog.regions.filter((r) => r.id !== del);
+    catalog.routes.forEach((r) => {
+      if (r.regionId === del) r.regionId = "";
+    });
     saveCatalog();
   }
 });
@@ -306,11 +432,16 @@ routesList.addEventListener("click", (e) => {
   }
 });
 
-routeCity.addEventListener("change", render);
+routeCity.addEventListener("change", () => {
+  fillRegionSelect();
+  render();
+});
 
 map.on("click", (e) => {
   if (!drawing) {
-    document.getElementById("cityCenter").value = `${e.latlng.lat.toFixed(5)},${e.latlng.lng.toFixed(5)}`;
+    const value = `${e.latlng.lat.toFixed(5)},${e.latlng.lng.toFixed(5)}`;
+    document.getElementById("cityCenter").value = value;
+    document.getElementById("regionCenter").value = value;
     return;
   }
   draftPath.push([e.latlng.lat, e.latlng.lng]);

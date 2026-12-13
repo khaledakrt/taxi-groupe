@@ -122,11 +122,15 @@ function ensureDemoUser() {
   return user;
 }
 
+function smsConfigured() {
+  return !!(process.env.TWILIO_SID && process.env.TWILIO_TOKEN && process.env.TWILIO_FROM);
+}
+
 async function sendSms(phone, code) {
-  // Twilio optionnel
-  if (process.env.TWILIO_SID && process.env.TWILIO_TOKEN && process.env.TWILIO_FROM) {
+  const to = phone.startsWith("+") ? phone : `+216${phone}`;
+  if (smsConfigured()) {
     const body = new URLSearchParams({
-      To: phone.startsWith("+") ? phone : `+216${phone}`,
+      To: to,
       From: process.env.TWILIO_FROM,
       Body: `Taxi Groupe TN — code: ${code}`
     });
@@ -135,11 +139,15 @@ async function sendSms(phone, code) {
       `https://api.twilio.com/2010-04-01/Accounts/${process.env.TWILIO_SID}/Messages.json`,
       { method: "POST", headers: { Authorization: `Basic ${auth}`, "Content-Type": "application/x-www-form-urlencoded" }, body }
     );
-    if (!res.ok) throw new Error(`Twilio ${res.status}`);
+    const text = await res.text();
+    if (!res.ok) {
+      console.error(`[SMS] Twilio ${res.status} ${text}`);
+      throw new Error("Envoi SMS échoué");
+    }
+    console.log(`[SMS] envoyé ${to}`);
     return { channel: "twilio" };
   }
-  // Sans fournisseur SMS : code visible côté admin (panel Codes OTP)
-  console.log(`[OTP] +216${phone} → ${code}`);
+  console.log(`[OTP] ${to} → ${code} (Twilio non configuré)`);
   return { channel: "admin_panel" };
 }
 
@@ -173,7 +181,9 @@ function authAdmin(req, res, next) {
   return res.status(401).json({ error: "admin key invalide" });
 }
 
-app.get("/api/health", (_req, res) => res.json({ ok: true, service: "taxi-groupe-api" }));
+app.get("/api/health", (_req, res) =>
+  res.json({ ok: true, service: "taxi-groupe-api", sms: smsConfigured() })
+);
 
 /** Login admin (user + password) → token session */
 app.post("/api/admin/login", (req, res) => {
@@ -541,7 +551,13 @@ app.get("/api/admin/otps", authAdmin, (_req, res) => {
       at: new Date(o.at).toISOString(),
       expiresInSec: Math.round((OTP_TTL_MS - (Date.now() - o.at)) / 1000)
     }));
-  res.json({ otps, note: "Visible tant que Twilio n’est pas configuré" });
+  res.json({
+    otps,
+    smsConfigured: smsConfigured(),
+    note: smsConfigured()
+      ? "SMS Twilio actif"
+      : "SMS inactif — crée un compte Twilio puis mets TWILIO_SID / TWILIO_TOKEN / TWILIO_FROM dans /var/www/taxi-groupe/server/.env"
+  });
 });
 
 app.get("/api/admin/users/:id/locations", authAdmin, (req, res) => {

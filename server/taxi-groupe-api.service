@@ -10,6 +10,7 @@ Environment=DATA_DIR=/var/www/taxi-groupe/data
 Environment=ADMIN_API_KEY=taxi-admin-change-me
 Environment=ADMIN_USER=admin
 Environment=ADMIN_PASSWORD=TaxiGroupe2026
+EnvironmentFile=-/var/www/taxi-groupe/server/.env
 ExecStart=/usr/bin/node /var/www/taxi-groupe/server/index.js
 Restart=always
 RestartSec=3

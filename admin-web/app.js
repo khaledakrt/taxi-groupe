@@ -713,6 +713,12 @@ async function loadOtps() {
       headers: { "X-Admin-Key": adminKey() }
     });
     const data = await res.json();
+    const status = document.getElementById("otpSmsStatus");
+    if (status) {
+      status.textContent = data.smsConfigured
+        ? "SMS Twilio actif — le code part sur le téléphone"
+        : "SMS inactif — le code s’affiche ici (pas d’envoi téléphone tant que Twilio n’est pas configuré)";
+    }
     const otps = data.otps || [];
     el.innerHTML =
       otps

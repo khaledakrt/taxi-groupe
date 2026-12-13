@@ -17,4 +17,5 @@ google-services.json
 .tools-gh/
 .kotlin/
 *.zip
+server/.env
 deploy/*.bak*

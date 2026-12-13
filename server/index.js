@@ -43,12 +43,18 @@ function isDemoPhone(phone) {
 }
 
 function publicUser(u) {
+  const driverStatus =
+    u.driverStatus ||
+    (u.role === "driver" ? "approved" : "none");
   return {
     id: u.id,
     name: u.name,
     username: u.username,
     phone: u.phone,
-    role: u.role,
+    role: u.role === "driver" && driverStatus !== "approved" ? "user" : u.role,
+    requestedDriver: driverStatus === "pending" || u.role === "driver",
+    driverStatus,
+    phoneVerified: u.phoneVerified !== false,
     demo: !!u.demo,
     banned: !!u.banned,
     bannedAt: u.bannedAt || null,
@@ -188,7 +194,8 @@ app.post("/api/auth/register", (req, res) => {
     const username = String(req.body.username || "").trim().toLowerCase();
     const phone = normalizePhone(req.body.phone);
     const password = String(req.body.password || "");
-    const role = req.body.role === "driver" ? "driver" : "user";
+    const wantsDriver = req.body.role === "driver";
+    const otp = String(req.body.otp || "").trim();
     if (name.length < 2) return res.status(400).json({ error: "Nom requis" });
     if (username.length < 3) return res.status(400).json({ error: "Username (min 3)" });
     if (phone.length < 8) return res.status(400).json({ error: "Numéro invalide" });
@@ -202,12 +209,27 @@ app.post("/api/auth/register", (req, res) => {
       return res.status(409).json({ error: "Téléphone déjà utilisé" });
     }
     const demo = isDemoPhone(phone) || username === "khaled";
+    if (!demo) {
+      const otps = readJson("otps.json");
+      const match = otps.find(
+        (o) => o.phone === phone && o.code === otp && Date.now() - o.at < OTP_TTL_MS
+      );
+      if (!match) {
+        return res.status(400).json({ error: "Code OTP invalide ou expiré" });
+      }
+      writeJson(
+        "otps.json",
+        otps.filter((o) => o.phone !== phone)
+      );
+    }
     const user = {
       id: uuidv4(),
       name,
       username,
       phone,
-      role,
+      role: "user",
+      driverStatus: wantsDriver ? "pending" : "none",
+      phoneVerified: true,
       demo,
       passwordHash: hashPassword(password),
       createdAt: new Date().toISOString(),
@@ -313,9 +335,11 @@ app.post("/api/auth/request-otp", async (req, res) => {
       demo: false,
       skipOtp: false,
       channel: sms.channel,
+      // Tant que Twilio n’est pas branché, le code est renvoyé pour confirmer le compte
+      code: sms.channel === "twilio" ? undefined : code,
       message: sms.channel === "twilio"
         ? "Code envoyé par SMS"
-        : "Code généré — visible dans l’admin (SMS provider non configuré)"
+        : `Code de confirmation : ${code}`
     });
   } catch (e) {
     res.status(500).json({ error: e.message || "erreur" });
@@ -485,6 +509,22 @@ app.post("/api/admin/users/:id/ban", authAdmin, (req, res) => {
   } else {
     user.bannedAt = null;
     user.banReason = null;
+  }
+  writeJson("users.json", users);
+  res.json({ ok: true, user: publicUser(user) });
+});
+
+app.post("/api/admin/users/:id/driver", authAdmin, (req, res) => {
+  const users = readJson("users.json");
+  const user = users.find((u) => u.id === req.params.id);
+  if (!user) return res.status(404).json({ error: "Utilisateur introuvable" });
+  const approved = req.body?.approved !== false && req.body?.approved !== "false";
+  if (approved) {
+    user.role = "driver";
+    user.driverStatus = "approved";
+  } else {
+    user.role = "user";
+    user.driverStatus = "rejected";
   }
   writeJson("users.json", users);
   res.json({ ok: true, user: publicUser(user) });

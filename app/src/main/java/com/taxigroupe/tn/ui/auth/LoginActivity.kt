@@ -22,6 +22,7 @@ class LoginActivity : AppCompatActivity() {
     private lateinit var binding: ActivityLoginBinding
     private lateinit var session: SessionStore
     private val api = AuthApi()
+    private var pendingRole: UserRole = UserRole.USER
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -35,7 +36,7 @@ class LoginActivity : AppCompatActivity() {
         }
 
         if (session.isLoggedIn) {
-            openHome(session.role == "driver")
+            openHome(isApprovedDriver(session.role, session.sessionOrNull()?.driverStatus))
             return
         }
 
@@ -44,11 +45,19 @@ class LoginActivity : AppCompatActivity() {
             val register = checkedId == R.id.btnModeRegister
             binding.formLogin.visibility = if (register) View.GONE else View.VISIBLE
             binding.formRegister.visibility = if (register) View.VISIBLE else View.GONE
+            binding.formOtp.visibility = View.GONE
+            binding.roleButtons.visibility = View.VISIBLE
         }
 
         binding.btnLogin.setOnClickListener { doLogin() }
-        binding.btnDriver.setOnClickListener { doRegister(UserRole.DRIVER) }
-        binding.btnUser.setOnClickListener { doRegister(UserRole.USER) }
+        binding.btnDriver.setOnClickListener { startRegister(UserRole.DRIVER) }
+        binding.btnUser.setOnClickListener { startRegister(UserRole.USER) }
+        binding.btnVerifyOtp.setOnClickListener { finishRegister() }
+    }
+
+    private fun isApprovedDriver(role: String?, driverStatus: String?): Boolean {
+        if (role != "driver") return false
+        return driverStatus.isNullOrBlank() || driverStatus == "approved" || driverStatus == "none"
     }
 
     private fun doLogin() {
@@ -69,7 +78,6 @@ class LoginActivity : AppCompatActivity() {
                 val result = try {
                     api.login(username, password)
                 } catch (_: Exception) {
-                    // Compte test hors-ligne
                     if (username.equals(AppConfig.DEMO_NAME, true) &&
                         (password == AppConfig.DEMO_PHONE || password.equals(AppConfig.DEMO_NAME, true))
                     ) {
@@ -84,7 +92,10 @@ class LoginActivity : AppCompatActivity() {
                     }
                 }
                 session.save(result.session)
-                openHome(result.session.role == "driver")
+                if (result.session.driverStatus == "pending") {
+                    toast(getString(R.string.driver_pending))
+                }
+                openHome(isApprovedDriver(result.session.role, result.session.driverStatus))
             } catch (e: Exception) {
                 toast(e.message ?: "Connexion échouée")
             } finally {
@@ -93,7 +104,8 @@ class LoginActivity : AppCompatActivity() {
         }
     }
 
-    private fun doRegister(role: UserRole) {
+    private fun startRegister(role: UserRole) {
+        pendingRole = role
         val name = binding.inputName.text?.toString()?.trim().orEmpty()
         val username = binding.inputUsername.text?.toString()?.trim().orEmpty()
         val phone = AppConfig.normalizePhone(binding.inputPhone.text?.toString().orEmpty())
@@ -124,21 +136,66 @@ class LoginActivity : AppCompatActivity() {
         setBusy(true)
         lifecycleScope.launch {
             try {
-                val result = if (AppConfig.isDemoAccount(phone, name) ||
-                    username.equals(AppConfig.DEMO_NAME, true)
-                ) {
-                    try {
-                        api.register(name, username, phone, password, role.name.lowercase())
+                if (AppConfig.isDemoAccount(phone, name) || username.equals(AppConfig.DEMO_NAME, true)) {
+                    val result = try {
+                        api.register(name, username, phone, password, role.name.lowercase(), "")
                     } catch (_: Exception) {
                         api.localDemoSession(name, username, phone, role.name.lowercase())
-                    }.let { it.copy(session = it.session.copy(demo = true)) }
-                } else {
-                    api.register(name, username, phone, password, role.name.lowercase())
+                    }
+                    session.save(result.session)
+                    openHome(isApprovedDriver(result.session.role, result.session.driverStatus))
+                    return@launch
                 }
-                session.save(result.session)
-                openHome(role == UserRole.DRIVER)
+                val otp = api.requestOtp(name, username, phone, role.name.lowercase())
+                if (otp.skipOtp) {
+                    val result = api.register(name, username, phone, password, role.name.lowercase(), "")
+                    session.save(result.session)
+                    openHome(isApprovedDriver(result.session.role, result.session.driverStatus))
+                    return@launch
+                }
+                binding.roleButtons.visibility = View.GONE
+                binding.formOtp.visibility = View.VISIBLE
+                binding.otpStatus.text = otp.message
+                if (otp.code.isNotBlank()) {
+                    binding.inputOtp.setText(otp.code)
+                }
+                toast(otp.message)
             } catch (e: Exception) {
-                toast(e.message ?: "Inscription échouée")
+                toast(e.message ?: "Impossible d’envoyer le code")
+            } finally {
+                setBusy(false)
+            }
+        }
+    }
+
+    private fun finishRegister() {
+        val name = binding.inputName.text?.toString()?.trim().orEmpty()
+        val username = binding.inputUsername.text?.toString()?.trim().orEmpty()
+        val phone = AppConfig.normalizePhone(binding.inputPhone.text?.toString().orEmpty())
+        val password = binding.inputPassword.text?.toString().orEmpty()
+        val otp = binding.inputOtp.text?.toString()?.trim().orEmpty()
+        if (otp.length < 4) {
+            toast("Entre le code reçu")
+            return
+        }
+        setBusy(true)
+        lifecycleScope.launch {
+            try {
+                val result = api.register(
+                    name,
+                    username,
+                    phone,
+                    password,
+                    pendingRole.name.lowercase(),
+                    otp
+                )
+                session.save(result.session)
+                if (result.session.driverStatus == "pending") {
+                    toast(getString(R.string.driver_pending))
+                }
+                openHome(isApprovedDriver(result.session.role, result.session.driverStatus))
+            } catch (e: Exception) {
+                toast(e.message ?: "Code invalide")
             } finally {
                 setBusy(false)
             }
@@ -159,6 +216,7 @@ class LoginActivity : AppCompatActivity() {
         binding.btnLogin.isEnabled = !busy
         binding.btnDriver.isEnabled = !busy
         binding.btnUser.isEnabled = !busy
+        binding.btnVerifyOtp.isEnabled = !busy
     }
 
     private fun toast(msg: String) =

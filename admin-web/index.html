@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Taxi Groupe — Admin</title>
   <link rel="stylesheet" href="./vendor/leaflet/leaflet.css" />
-  <link rel="stylesheet" href="styles.css?v=12" />
+  <link rel="stylesheet" href="styles.css?v=14" />
   <script src="auth.js"></script>
   <script>if (!TaxiAuth.requireAuth()) { /* redirect */ }</script>
 </head>
@@ -204,14 +204,20 @@
           <div class="block form-block">
             <div class="block-head">
               <div>
-                <h2>Identifier une ligne taxi</h2>
-                <p class="block-desc">Donne un nom, puis clique la route sur la carte</p>
+                <h2>Nouvelle ligne taxi</h2>
+                <p class="block-desc">Départ → arrivée → aperçu → enregistrer</p>
               </div>
             </div>
 
             <div class="form-grid">
-              <label class="full">Nom de la ligne
-                <input id="routeName" placeholder="ex. Jbel Oust → Tunis / A1" />
+              <label class="full">Nom (optionnel)
+                <input id="routeName" placeholder="Se remplit tout seul" />
+              </label>
+              <label class="full">Départ
+                <input id="routeFrom" placeholder="ex. Jbel Oust" />
+              </label>
+              <label class="full">Arrivée
+                <input id="routeTo" placeholder="ex. Tunis" />
               </label>
               <label>Ville
                 <select id="routeCity"></select>
@@ -227,27 +233,10 @@
             <input id="routeDesc" type="hidden" value="" />
             <textarea id="routePath" hidden></textarea>
 
-            <div class="big-coach" id="streetPickHint">
-              <strong>Clique sur la carte pour tracer</strong>
-              <span id="routePointCount">0 point — il en faut au moins 2</span>
-            </div>
-
             <p class="toast-ok" id="routeToast" hidden></p>
-
-            <div class="row">
-              <button id="btnClearPath" type="button" class="ghost">Effacer le tracé</button>
-            </div>
-            <button id="btnAddRoute" type="button" class="btn-primary" disabled>Enregistrer cette ligne</button>
-
-            <!-- leftovers for old handlers -->
-            <div id="routeStartCard" hidden></div>
-            <div id="routeEndCard" hidden></div>
-            <span id="routeStartText" hidden></span>
-            <span id="routeEndText" hidden></span>
-            <div id="routeKindToggle" hidden></div>
-            <button id="btnStartPath" type="button" hidden></button>
-            <button id="btnPickStart" type="button" hidden></button>
-            <button id="btnPickEnd" type="button" hidden></button>
+            <button id="btnPreviewRoute" type="button" class="btn-primary">Voir le trajet</button>
+            <button id="btnAddRoute" type="button" class="btn-primary" disabled style="margin-top:8px">Enregistrer la ligne</button>
+            <button id="btnClearPath" type="button" class="ghost" style="width:100%;margin-top:8px">Effacer</button>
           </div>
 
           <div class="block">
@@ -292,7 +281,12 @@
           </form>
         </div>
         <div id="mapSearchResults" class="map-search-results" hidden></div>
-        <div id="map" aria-label="Carte admin"></div>
+        <div class="map-stage">
+          <div id="map" aria-label="Carte admin"></div>
+          <div id="mapDrawShield" class="map-draw-shield" hidden>
+            <span>Mode tracé ON — clique pour poser un point · glisse pour déplacer</span>
+          </div>
+        </div>
       </div>
     </div>
   </div>
@@ -313,6 +307,6 @@
   </div>
 
   <script src="./vendor/leaflet/leaflet.js"></script>
-  <script src="app.js?v=12"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>

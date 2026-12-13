@@ -14,7 +14,8 @@ data class OtpRequestResult(
     val ok: Boolean,
     val demo: Boolean,
     val skipOtp: Boolean,
-    val message: String
+    val message: String,
+    val code: String = ""
 )
 
 data class AuthResult(
@@ -30,12 +31,37 @@ data class LocationPoint(
 
 class AuthApi {
 
+    suspend fun requestOtp(
+        name: String,
+        username: String,
+        phone: String,
+        role: String
+    ): OtpRequestResult = withContext(Dispatchers.IO) {
+        val body = JSONObject()
+            .put("name", name)
+            .put("username", username)
+            .put("phone", phone)
+            .put("role", role)
+        val json = post("/auth/request-otp", body)
+        if (!json.optBoolean("ok", false)) {
+            throw IllegalStateException(json.optString("error", "OTP impossible"))
+        }
+        OtpRequestResult(
+            ok = true,
+            demo = json.optBoolean("demo", false),
+            skipOtp = json.optBoolean("skipOtp", false),
+            message = json.optString("message", "Code envoyé"),
+            code = json.optString("code", "")
+        )
+    }
+
     suspend fun register(
         name: String,
         username: String,
         phone: String,
         password: String,
-        role: String
+        role: String,
+        otp: String = ""
     ): AuthResult = withContext(Dispatchers.IO) {
         val body = JSONObject()
             .put("name", name)
@@ -43,6 +69,7 @@ class AuthApi {
             .put("phone", phone)
             .put("password", password)
             .put("role", role)
+            .put("otp", otp)
         parseAuth(post("/auth/register", body))
     }
 
@@ -67,7 +94,8 @@ class AuthApi {
                 phone = user.optString("phone"),
                 role = user.optString("role"),
                 token = json.getString("token"),
-                demo = user.optBoolean("demo", false)
+                demo = user.optBoolean("demo", false),
+                driverStatus = user.optString("driverStatus", "none")
             )
         )
     }
@@ -81,7 +109,8 @@ class AuthApi {
             phone = AppConfig.normalizePhone(phone),
             role = role,
             token = "local-demo",
-            demo = true
+            demo = true,
+            driverStatus = if (role == "driver") "approved" else "none"
         )
         return AuthResult(token = session.token, session = session)
     }

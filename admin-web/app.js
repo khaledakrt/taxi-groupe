@@ -33,47 +33,126 @@ if (typeof L === "undefined") {
 }
 
 const map = L.map("map", {
-  doubleClickZoom: false,
-  tap: true
+  doubleClickZoom: false
 }).setView([36.8065, 10.1815], 12);
 L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
   maxZoom: 19,
   attribution: "&copy; OpenStreetMap"
 }).addTo(map);
 
+let drawArmed = false; // bouton « Activer le tracé »
+let pointerDownAt = null;
+
 function activeMapView() {
   return document.querySelector(".view-panel.active")?.dataset?.view || "";
 }
 
 function refreshMapSize() {
-  // Carte créée pendant display:none → taille 0 : forcer le recalcul
   map.invalidateSize(true);
   setTimeout(() => map.invalidateSize(true), 50);
   setTimeout(() => map.invalidateSize(true), 250);
 }
 
-// Enregistré immédiatement (avant tout autre code qui pourrait planter)
-function onMapClick(e) {
-  const activeView = activeMapView();
-  if (activeView === "cities") {
-    setCityCenter(e.latlng.lat, e.latlng.lng, "Centre de ville choisi");
-    showRouteToast("Centre de ville placé");
-    return;
+function setDrawArmed(on) {
+  drawArmed = !!on;
+  drawing = drawArmed;
+  const btn = document.getElementById("btnToggleDraw");
+  const shield = document.getElementById("mapDrawShield");
+  const title = document.getElementById("drawCoachTitle");
+  if (btn) {
+    btn.textContent = drawArmed ? "Tracé actif — recliquer pour pause" : "1 · Activer le tracé";
+    btn.classList.toggle("is-draw-on", drawArmed);
   }
-  if (activeView === "regions") {
-    setRegionCenter(e.latlng.lat, e.latlng.lng, "Centre de zone choisi");
-    showRouteToast("Centre de zone placé");
-    return;
+  if (shield) shield.hidden = !drawArmed;
+  if (title) {
+    title.textContent = drawArmed
+      ? "Clique la carte pour poser des points"
+      : "Appuie sur « Tracer » puis clique la carte";
   }
-  if (activeView === "routes" || drawing) {
-    drawing = true;
-    streetPickMode = null;
-    addRoutePoint(e.latlng);
-    return;
-  }
-  showRouteToast("Ouvre le menu « Lignes » pour tracer une route");
+  const container = map.getContainer();
+  container.style.cursor = drawArmed ? "crosshair" : "";
 }
-map.on("click", onMapClick);
+
+function latLngFromPointerEvent(e) {
+  const container = map.getContainer();
+  const rect = container.getBoundingClientRect();
+  const x = e.clientX - rect.left;
+  const y = e.clientY - rect.top;
+  return map.containerPointToLatLng(L.point(x, y));
+}
+
+let lastPickAt = 0;
+function handleMapPick(latlng) {
+  const now = Date.now();
+  if (now - lastPickAt < 350) return; // évite double clic native+Leaflet
+  lastPickAt = now;
+  const activeView = activeMapView();
+  try {
+    if (activeView === "cities") {
+      setCityCenter(latlng.lat, latlng.lng, "Centre de ville choisi");
+      showRouteToast("Centre de ville placé");
+      return;
+    }
+    if (activeView === "regions") {
+      setRegionCenter(latlng.lat, latlng.lng, "Centre de zone choisi");
+      showRouteToast("Centre de zone placé");
+      return;
+    }
+    if (activeView === "routes") {
+      if (!drawArmed) setDrawArmed(true);
+      addRoutePoint(latlng);
+      return;
+    }
+    showRouteToast("Ouvre « Lignes » puis Active le tracé");
+  } catch (err) {
+    console.error(err);
+    alert("Erreur tracé: " + (err.message || err));
+  }
+}
+
+// Capture native (contourne les bugs Leaflet / calques)
+(function bindNativeMapPick() {
+  const container = map.getContainer();
+  container.addEventListener(
+    "pointerdown",
+    (e) => {
+      if (e.button != null && e.button !== 0) return;
+      pointerDownAt = { x: e.clientX, y: e.clientY, t: Date.now() };
+    },
+    { passive: true }
+  );
+  container.addEventListener(
+    "pointerup",
+    (e) => {
+      if (!pointerDownAt) return;
+      const dx = e.clientX - pointerDownAt.x;
+      const dy = e.clientY - pointerDownAt.y;
+      const moved = Math.hypot(dx, dy);
+      pointerDownAt = null;
+      if (moved > 12) return; // c’était un drag (pan)
+      const view = activeMapView();
+      if (view === "routes" && !drawArmed) {
+        // force l’utilisateur à activer, sauf s’il clique après activation
+        showRouteToast("Clique d’abord « Activer le tracé »");
+        const btn = document.getElementById("btnToggleDraw");
+        btn?.classList.add("pulse-attention");
+        setTimeout(() => btn?.classList.remove("pulse-attention"), 1200);
+        return;
+      }
+      if (view === "cities" || view === "regions" || (view === "routes" && drawArmed)) {
+        handleMapPick(latLngFromPointerEvent(e));
+      }
+    },
+    { passive: true }
+  );
+})();
+
+// Fallback Leaflet
+map.on("click", (e) => {
+  const view = activeMapView();
+  if (view === "cities" || view === "regions") handleMapPick(e.latlng);
+  else if (view === "routes" && drawArmed) handleMapPick(e.latlng);
+});
 
 const citiesList = document.getElementById("citiesList");
 const regionsList = document.getElementById("regionsList");
@@ -274,40 +353,51 @@ function updateRouteWizard() {
 
 function armRouteDrawing() {
   disarmMapTools();
-  drawing = true; // mode simple : chaque clic = un point de la ligne
   streetPickMode = null;
+  // Ne force plus le mode dessin : l’utilisateur clique « Activer le tracé »
+  setDrawArmed(false);
   updateRouteWizard();
 }
 
 function addRoutePoint(latlng) {
   syncRouteKindFromUi();
-  draftPath.push([latlng.lat, latlng.lng]);
+  const lat = Number(latlng.lat);
+  const lng = Number(latlng.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    throw new Error("Coordonnées invalides");
+  }
+  draftPath.push([lat, lng]);
   if (routePath) {
     routePath.value = draftPath
-      .map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`)
+      .map(([a, b]) => `${a.toFixed(5)},${b.toFixed(5)}`)
       .join(" ; ");
   }
   const n = draftPath.length;
-  draftMarkers.push(
-    L.circleMarker(latlng, {
-      radius: 9,
-      color: "#fff",
-      fillColor: routeKind === "highway" ? "#3b5bdb" : "#E76F51",
-      fillOpacity: 1,
-      weight: 3,
-      interactive: false
-    })
-      .bindTooltip(`${n}`, { permanent: true, direction: "top", offset: [0, -8], className: "point-tip" })
-      .addTo(map)
-  );
+  const marker = L.circleMarker([lat, lng], {
+    radius: 10,
+    color: "#ffffff",
+    fillColor: "#E76F51",
+    fillOpacity: 1,
+    weight: 3,
+    interactive: false
+  }).addTo(map);
+  marker.bindTooltip(String(n), {
+    permanent: true,
+    direction: "right",
+    offset: [8, 0],
+    className: "point-tip",
+    opacity: 1
+  });
+  draftMarkers.push(marker);
   if (draftLine) map.removeLayer(draftLine);
   draftLine = L.polyline(draftPath, {
     color: routeKind === "highway" ? "#3b5bdb" : "#0B6E4F",
-    weight: routeKind === "highway" ? 7 : 6,
+    weight: 7,
     interactive: false
   }).addTo(map);
   updateRouteWizard();
-  showRouteToast(`Point ${n} placé`);
+  showRouteToast(`✓ Point ${n} placé`);
+  console.log("[taxi] point", n, lat, lng);
 }
 
 function disarmMapTools() {
@@ -394,13 +484,32 @@ function formatDate(value) {
 
 function userStatusBadge(u) {
   if (u.banned) return '<span class="badge badge-ban">Banni</span>';
+  if (u.driverStatus === "pending") return '<span class="badge badge-demo">Chauffeur en attente</span>';
   if (u.demo) return '<span class="badge badge-demo">Demo</span>';
+  if (u.role === "driver") return '<span class="badge badge-ok">chauffeur</span>';
   return `<span class="badge badge-ok">${u.role}</span>`;
 }
 
 function closeUserModal() {
   const modal = document.getElementById("userModal");
   if (modal) modal.hidden = true;
+}
+
+async function setDriverApproval(userId, approved) {
+  const res = await fetch(`${API_BASE}/admin/users/${userId}/driver`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Admin-Key": adminKey()
+    },
+    body: JSON.stringify({ approved })
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    alert(data.error || "Action impossible");
+    return;
+  }
+  loadUsers();
 }
 
 async function setUserBanned(userId, banned) {
@@ -548,6 +657,12 @@ async function loadUsers() {
             <div class="actions">
               <button type="button" data-view-user="${u.id}">Profil</button>
               ${
+                u.driverStatus === "pending"
+                  ? `<button type="button" data-approve-driver="${u.id}">Valider chauffeur</button>
+                     <button type="button" class="danger" data-reject-driver="${u.id}">Refuser</button>`
+                  : ""
+              }
+              ${
                 u.demo
                   ? ""
                   : u.banned
@@ -562,6 +677,12 @@ async function loadUsers() {
 
     el.querySelectorAll("[data-view-user]").forEach((btn) => {
       btn.addEventListener("click", () => openUserProfile(btn.dataset.viewUser));
+    });
+    el.querySelectorAll("[data-approve-driver]").forEach((btn) => {
+      btn.addEventListener("click", () => setDriverApproval(btn.dataset.approveDriver, true));
+    });
+    el.querySelectorAll("[data-reject-driver]").forEach((btn) => {
+      btn.addEventListener("click", () => setDriverApproval(btn.dataset.rejectDriver, false));
     });
     el.querySelectorAll("[data-ban-user]").forEach((btn) => {
       btn.addEventListener("click", () => setUserBanned(btn.dataset.banUser, true));
@@ -678,10 +799,10 @@ const VIEW_META = {
   routes: {
     section: "Réseau · étape 3",
     title: "Lignes taxi",
-    subtitle: "Nomme la ligne, clique la route sur la carte, enregistre",
+    subtitle: "Départ → arrivée → aperçu → enregistrer",
     map: true,
     mapLabel: "Carte — lignes taxi",
-    mapHint: "Chaque clic ajoute un point sur le trajet"
+    mapHint: "Le trajet s’affiche après « Voir le trajet »"
   },
   catalog: {
     section: "Données",
@@ -1219,7 +1340,6 @@ function clearDraft() {
     streetEndMarker = null;
   }
   streetPickMode = null;
-  drawing = true;
   updateRouteWizard();
 }
 
@@ -1313,16 +1433,29 @@ document.getElementById("btnAddRegion").onclick = () => {
   updateRegionStatus();
 };
 
-document.getElementById("btnStartPath").onclick = () => {
-  clearDraft();
-};
-
-document.getElementById("btnClearPath").onclick = () => {
+document.getElementById("btnClearPath")?.addEventListener("click", () => {
   routeSaving = false;
   clearDraft();
   const toast = document.getElementById("routeToast");
   if (toast) toast.hidden = true;
-};
+  showRouteToast("Tracé effacé");
+});
+
+document.getElementById("btnToggleDraw")?.addEventListener("click", () => {
+  setDrawArmed(!drawArmed);
+  refreshMapSize();
+  if (drawArmed) showRouteToast("Mode tracé ON — clique la carte");
+  else showRouteToast("Mode tracé OFF");
+});
+
+document.getElementById("btnAddCenterPoint")?.addEventListener("click", () => {
+  if (activeMapView() !== "routes") {
+    showView("routes");
+  }
+  setDrawArmed(true);
+  const c = map.getCenter();
+  addRoutePoint(c);
+});
 
 document.getElementById("btnPickStart")?.addEventListener("click", () => {
   drawing = false;
@@ -1374,29 +1507,90 @@ document.getElementById("mapSearchForm")?.addEventListener("submit", (e) => {
   searchMapPlaces(q);
 });
 
+async function geocodeTunisia(query) {
+  const q = String(query || "").trim();
+  if (q.length < 2) throw new Error("Écris un lieu");
+  const url =
+    `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(q + ", Tunisie")}` +
+    `&countrycodes=tn&limit=1`;
+  const res = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!res.ok) throw new Error("Recherche lieu indisponible");
+  const data = await res.json();
+  if (!data?.length) throw new Error(`Lieu introuvable : ${q}`);
+  return {
+    name: data[0].display_name.split(",")[0],
+    lat: Number(data[0].lat),
+    lng: Number(data[0].lon)
+  };
+}
+
+document.getElementById("btnPreviewRoute")?.addEventListener("click", async () => {
+  syncRouteKindFromUi();
+  const fromQ = document.getElementById("routeFrom")?.value || "";
+  const toQ = document.getElementById("routeTo")?.value || "";
+  const btn = document.getElementById("btnPreviewRoute");
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = "Calcul du trajet…";
+  }
+  try {
+    const from = await geocodeTunisia(fromQ);
+    const to = await geocodeTunisia(toQ);
+    const path = await snapToRoads(
+      [
+        [from.lat, from.lng],
+        [to.lat, to.lng]
+      ],
+      routeKind
+    );
+    draftPath = path;
+    if (routePath) {
+      routePath.value = path.map(([lat, lng]) => `${lat.toFixed(5)},${lng.toFixed(5)}`).join(" ; ");
+    }
+    if (draftLine) map.removeLayer(draftLine);
+    draftLine = L.polyline(path, {
+      color: routeKind === "highway" ? "#3b5bdb" : "#0B6E4F",
+      weight: 6,
+      interactive: false
+    }).addTo(map);
+    map.fitBounds(draftLine.getBounds().pad(0.15));
+    const nameInput = document.getElementById("routeName");
+    if (nameInput && !nameInput.value.trim()) {
+      nameInput.value = `${from.name} → ${to.name}`;
+    }
+    const cityHit = findCityAt(from.lat, from.lng) || findCityAt(to.lat, to.lng);
+    if (cityHit && routeCity) routeCity.value = cityHit.id;
+    const saveBtn = document.getElementById("btnAddRoute");
+    if (saveBtn) saveBtn.disabled = false;
+    showRouteToast("Trajet prêt — enregistre si c’est bon");
+  } catch (err) {
+    alert(err.message || "Impossible de calculer le trajet");
+  } finally {
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = "Voir le trajet";
+    }
+  }
+});
+
 document.getElementById("btnAddRoute").onclick = () => {
   syncRouteKindFromUi();
-  const cityId = routeCity.value;
-  const name = document.getElementById("routeName")?.value?.trim() || "";
-  if (!cityId) {
-    alert("Choisis une ville");
+  const cityId = routeCity.value || catalog.cities[0]?.id || "";
+  let name = document.getElementById("routeName")?.value?.trim() || "";
+  if (draftPath.length < 2) {
+    alert("Clique d’abord « Voir le trajet »");
     return;
   }
   if (!name) {
-    alert("Donne un nom à la ligne");
-    return;
+    name =
+      `${document.getElementById("routeFrom")?.value || "Départ"} → ` +
+      `${document.getElementById("routeTo")?.value || "Arrivée"}`;
   }
-  if (draftPath.length < 2) {
-    alert("Clique au moins 2 points sur la carte");
-    return;
-  }
-
   const mid = draftPath[Math.floor(draftPath.length / 2)];
   const region = findRegionAt(mid[0], mid[1], cityId);
   const kindLabel = routeKind === "highway" ? "Autoroute" : "Rue";
-
   catalog.routes.push({
-    id: uniqueId(`${cityId}_${slugify(name)}`, catalog.routes.map((r) => r.id)),
+    id: uniqueId(`${cityId || "tn"}_${slugify(name)}`, catalog.routes.map((r) => r.id)),
     cityId,
     regionId: region?.id || "",
     name,
@@ -1407,7 +1601,13 @@ document.getElementById("btnAddRoute").onclick = () => {
   saveCatalog();
   showRouteToast(`✓ Ligne enregistrée : ${name}`);
   document.getElementById("routeName").value = "";
+  const fromEl = document.getElementById("routeFrom");
+  const toEl = document.getElementById("routeTo");
+  if (fromEl) fromEl.value = "";
+  if (toEl) toEl.value = "";
   clearDraft();
+  const saveBtn = document.getElementById("btnAddRoute");
+  if (saveBtn) saveBtn.disabled = true;
 };
 
 /** Colle le tracé au réseau routier (voiture / autoroute) via OSRM. */

@@ -23,8 +23,9 @@
     <string name="location_history">Historique de localisation</string>
     <string name="no_location_history">Aucun point enregistré pour l’instant</string>
     <string name="logout">Se déconnecter</string>
-    <string name="enter_as_driver">Je suis chauffeur</string>
+    <string name="enter_as_driver">Demander un compte chauffeur</string>
     <string name="enter_as_user">Je cherche un taxi</string>
+    <string name="driver_pending">Demande chauffeur envoyée. En attendant, tu utilises l’app comme passager.</string>
     <string name="share_location">Partager ma position (En ligne)</string>
     <string name="status_online">En ligne — position partagée</string>
     <string name="status_offline">Hors ligne</string>

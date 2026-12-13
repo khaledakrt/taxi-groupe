@@ -10,7 +10,8 @@ data class UserSession(
     val phone: String,
     val role: String,
     val token: String,
-    val demo: Boolean
+    val demo: Boolean,
+    val driverStatus: String = "none"
 )
 
 class SessionStore private constructor(context: Context) {
@@ -38,6 +39,7 @@ class SessionStore private constructor(context: Context) {
             .putString(KEY_ROLE, session.role)
             .putString(KEY_TOKEN, session.token)
             .putBoolean(KEY_DEMO, session.demo)
+            .putString(KEY_DRIVER_STATUS, session.driverStatus)
             .apply()
         AppConfig.sessionIsDemo = session.demo
     }
@@ -61,7 +63,8 @@ class SessionStore private constructor(context: Context) {
             phone = phone.orEmpty(),
             role = role.orEmpty(),
             token = token!!,
-            demo = isDemo
+            demo = isDemo,
+            driverStatus = prefs.getString(KEY_DRIVER_STATUS, "none").orEmpty()
         )
     }
 
@@ -74,6 +77,7 @@ class SessionStore private constructor(context: Context) {
         private const val KEY_ROLE = "role"
         private const val KEY_TOKEN = "token"
         private const val KEY_DEMO = "demo"
+        private const val KEY_DRIVER_STATUS = "driver_status"
 
         @Volatile private var instance: SessionStore? = null
 
